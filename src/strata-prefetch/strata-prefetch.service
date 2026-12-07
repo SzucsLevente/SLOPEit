@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=STRATA boot read-ahead for hard disks (learn or replay)
+Documentation=man:strata-prefetch(8)
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=sysinit.target shutdown.target
+RequiresMountsFor=/var/lib/strata-prefetch
+# Live sessions run from squashfs/RAM, containers share the host's disk cache.
+ConditionKernelCommandLine=!boot=live
+ConditionKernelCommandLine=!strata.noprefetch
+ConditionVirtualization=!container
+
+[Service]
+# "simple": systemd does not wait for us, so the rest of the boot runs in parallel
+# and finds its files already in (or on their way into) the page cache.
+Type=simple
+ExecStart=/usr/lib/strata/strata-prefetch auto
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+TimeoutStopSec=5s
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=sysinit.target

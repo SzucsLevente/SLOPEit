@@ -1,0 +1,33 @@
+# STRATA i686 kernel: differences from Debian's amd64 configuration.
+# Merged on top of Debian's config with scripts/kconfig/merge_config.sh; with
+# ARCH=i386, 64BIT is forced off and Kconfig fills in 32-bit defaults.
+
+# Processor family: i686 (Pentium Pro and newer); generic tuning.
+CONFIG_M686=y
+CONFIG_X86_GENERIC=y
+# PAE: up to 64 GB physical RAM and the NX bit. Atom N270/N280, Core Duo and
+# Pentium M Dothan have PAE; Banias needs the forcepae boot option.
+CONFIG_HIGHMEM64G=y
+CONFIG_X86_PAE=y
+CONFIG_VMSPLIT_3G=y
+
+# Debian's module-signing keys are not ours: sign with a key generated per build.
+CONFIG_SYSTEM_TRUSTED_KEYS=""
+CONFIG_SYSTEM_REVOCATION_KEYS=""
+CONFIG_MODULE_SIG_KEY="certs/signing_key.pem"
+CONFIG_MODULE_SIG_ALL=y
+
+# No debug info: it multiplies build time and package size for no user benefit.
+CONFIG_DEBUG_INFO_NONE=y
+# CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT is not set
+# CONFIG_DEBUG_INFO_BTF is not set
+
+# Old netbook graphics (Atom Z5xx "Poulsbo"/GMA 500) and Intel gen3/gen4.
+CONFIG_DRM_GMA500=m
+CONFIG_DRM_I915=m
+
+# lz4: fastest decompression at boot on slow CPUs.
+CONFIG_KERNEL_LZ4=y
+
+CONFIG_LOCALVERSION="-strata-686-pae"
+# CONFIG_LOCALVERSION_AUTO is not set

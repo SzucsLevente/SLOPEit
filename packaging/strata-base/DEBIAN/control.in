@@ -1,0 +1,11 @@
+Package: strata-base
+Version: @VERSION@
+Architecture: all
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: admin
+Priority: optional
+Depends: systemd, udev, systemd-zram-generator, tlp, earlyoom, connman, plocate, util-linux, kmod
+Description: STRATA base system configuration
+ System tuning for 2008-era computers: zram swap, I/O schedulers for hard
+ disks, volatile journal, writeback batching, ConnMan, TLP and earlyoom
+ settings, boot-time hardware adaptation and the STRATA os-release.

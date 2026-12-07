@@ -1,0 +1,4 @@
+# Firmware with free licences (always included, also in the "free" ISO variant).
+firmware-linux-free
+firmware-ath9k-htc          # Atheros AR9271/AR7010 USB Wi-Fi
+firmware-carl9170           # Atheros AR9170 USB Wi-Fi

@@ -1,0 +1,4 @@
+/etc/default/grub.d/90-strata.cfg
+/etc/dpkg/dpkg.cfg.d/90-strata-nodoc
+/etc/initramfs-tools/conf.d/90-strata
+/etc/tlp.d/90-strata.conf

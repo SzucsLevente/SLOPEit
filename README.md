@@ -19,8 +19,8 @@ interface called **Cross-Section**.
 
 | Budget | Target | Design estimate |
 |---|---|---|
-| Idle RAM at desktop | < 250 MB | ~160 MB |
-| Boot to desktop (HDD, from bootloader) | < 20 s | ~11 s |
+| Idle RAM at desktop | < 250 MB | ~158 MB |
+| Boot to desktop (HDD, from bootloader) | < 20 s | ~12 s |
 | Idle CPU | ≈ 0 % | < 1 %, event-driven only |
 | UI animation | 60 fps or graceful degradation | FULL / LITE / STILL tiers + runtime guard |
 

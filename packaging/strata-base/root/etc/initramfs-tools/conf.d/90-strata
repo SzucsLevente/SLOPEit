@@ -1,0 +1,6 @@
+# STRATA: lz4 is ~25 % larger than zstd but decompresses 3-4x faster, which wins
+# on a 2008-era CPU reading from a hard disk.
+COMPRESS=lz4
+# MODULES=most is required for the live image (unknown hardware). The installer
+# switches installed systems to MODULES=dep for a smaller, faster initramfs.
+MODULES=most

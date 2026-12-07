@@ -1,0 +1,3 @@
+// Installed or upgraded packages change which files the boot reads:
+// ask strata-prefetch to relearn on the next boot.
+DPkg::Post-Invoke { "if [ -d /var/lib/strata-prefetch ]; then touch /var/lib/strata-prefetch/relearn; fi"; };

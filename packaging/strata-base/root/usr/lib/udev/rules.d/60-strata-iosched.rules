@@ -1,0 +1,8 @@
+# STRATA I/O schedulers.
+# Hard disks: BFQ keeps the desktop responsive while large copies run, and a
+# larger read-ahead turns sequential reads into fewer seeks.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]*|hd[a-z]*|vd[a-z]*|sr[0-9]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq", ATTR{queue/read_ahead_kb}="512"
+# SATA/USB SSDs and SD/eMMC: low-overhead deadline scheduler.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]*|vd[a-z]*|mmcblk[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
+# NVMe: the device schedules better than the kernel.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"

@@ -1,0 +1,15 @@
+# Redistributable binary firmware from Debian's non-free-firmware component.
+# Not open source: excluded from the "free" ISO variant (ARCHITECTURE.md, trade-off T1).
+firmware-iwlwifi            # Intel 3945/4965/5x00/6x00/1000 Wi-Fi
+firmware-atheros            # ath10k/ath11k, Atheros Bluetooth
+firmware-realtek            # RTL8187SE/8188/8192/8723 Wi-Fi, r8169 Ethernet
+firmware-misc-nonfree       # Ralink rt2x00/rt2800 and assorted devices
+firmware-mediatek           # MT7601U / MT76 Wi-Fi
+firmware-brcm80211          # Broadcom brcmsmac/brcmfmac
+firmware-libertas           # Marvell Libertas Wi-Fi
+firmware-zd1211             # ZyDAS ZD1211 USB Wi-Fi
+firmware-amd-graphics       # Radeon HD 2000-6000: KMS and UVD video decode
+firmware-nvidia-graphics    # nouveau firmware
+firmware-intel-graphics     # i915 DMC/GuC/HuC (Skylake and newer)
+intel-microcode             # CPU errata fixes
+amd64-microcode

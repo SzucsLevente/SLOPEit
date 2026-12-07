@@ -1,0 +1,5 @@
+# build outputs (ISO, local apt repository, root filesystem work tree)
+/build/out/
+/build/work/
+/build/cache/
+/tests/out/

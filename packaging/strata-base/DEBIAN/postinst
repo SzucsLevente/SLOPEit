@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+
+if [ "$1" = configure ]; then
+	# Units shipped by this package (same logic debhelper generates).
+	for unit in strata-hwtune.service strata-boot-complete.service; do
+		deb-systemd-helper unmask "$unit" >/dev/null || true
+		if deb-systemd-helper --quiet was-enabled "$unit"; then
+			deb-systemd-helper enable "$unit" >/dev/null || true
+		else
+			deb-systemd-helper update-state "$unit" >/dev/null || true
+		fi
+	done
+
+	# First installation only: switch off periodic jobs that wake the disk for
+	# work a desktop user does not need. Later changes by the admin are kept.
+	if [ -z "$2" ]; then
+		for unit in strata-hwtune.service strata-boot-complete.service; do
+			deb-systemd-helper enable "$unit" >/dev/null || true
+		done
+		for timer in apt-daily.timer apt-daily-upgrade.timer e2scrub_all.timer fstrim.timer man-db.timer; do
+			systemctl disable "$timer" >/dev/null 2>&1 || true
+		done
+		# dbus-broker as system and user bus (smaller and faster than dbus-daemon).
+		if [ -e /usr/lib/systemd/system/dbus-broker.service ]; then
+			systemctl enable dbus-broker.service >/dev/null 2>&1 || true
+			systemctl --global enable dbus-broker.service >/dev/null 2>&1 || true
+		fi
+	fi
+
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+		systemd-tmpfiles --create /usr/lib/tmpfiles.d/strata.conf >/dev/null 2>&1 || true
+		sysctl -q --system >/dev/null 2>&1 || true
+		udevadm control --reload >/dev/null 2>&1 || true
+	fi
+	if command -v update-initramfs >/dev/null 2>&1 && [ -e /etc/initramfs-tools/initramfs.conf ]; then
+		# COMPRESS=lz4 takes effect with the next initramfs build; trigger one.
+		dpkg-trigger --no-await update-initramfs 2>/dev/null || true
+	fi
+fi
+exit 0

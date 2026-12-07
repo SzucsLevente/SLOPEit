@@ -98,8 +98,7 @@ packaging work.
 |---|---|
 | systemd-journald (volatile, `RuntimeMaxUse=8M`) | logs in RAM, no HDD writes (see T7) |
 | systemd-udevd, systemd-logind, dbus-broker | device events, seats/sessions, IPC |
-| systemd-timesyncd | NTP, 2 MB |
-| connman, wpa_supplicant (D-Bus activated by ConnMan) | network |
+| connman, wpa_supplicant (D-Bus activated by ConnMan) | network, and NTP time sync (ConnMan's built-in client; no separate time daemon) |
 | earlyoom | OOM protection on 1 GB machines |
 | greetd | login |
 | strata-prefetch (oneshot, before `sysinit.target`) | HDD read-ahead of the boot file set (§3.4) |
@@ -124,7 +123,7 @@ driverless printers itself), `unattended-upgrades` (Python, wakes daily).
 ### 2.4 Boot chain
 
 ```
-BIOS/UEFI → GRUB (timeout 0, hidden; hold Shift for menu)
+BIOS/UEFI → GRUB (menu hidden, 1 s; Esc shows it)
          → linux 6.12 + initramfs (initramfs-tools, MODULES=dep, COMPRESS=lz4)
          → systemd → strata-prefetch → local-fs → basic → greetd
          → strata-wm --greeter + strata-greet       (login screen)
@@ -245,7 +244,7 @@ Video decode: VA-API via `i965-va-driver` (Intel gen4–gen9) and `mesa-va-drive
 | Power | TLP 1.8, logind | lid → suspend; battery read from sysfs by the shell (UPower is not installed: −6 MB) |
 | Printing | CUPS 2.4 + cups-filters + ipp-usb + avahi | driverless (IPP Everywhere, AirPrint, IPP-over-USB) set up automatically by a udev/CUPS hook; Gutenprint, HPLIP-hpcups and SpliX installable for older USB printers (Phase 6) |
 | USB storage | udev netlink in `strata-shell` + udisks2 on demand | toast "Open / Eject"; auto-mount on by default; `flush` mount option on FAT/exFAT to reduce data loss on removal |
-| Time | systemd-timesyncd | |
+| Time | ConnMan's built-in NTP client | systemd-timesyncd is not installed: one daemon fewer |
 
 ---
 
@@ -391,7 +390,6 @@ Measured as `MemTotal − MemAvailable` 60 s after the shell's first frame (incl
 | systemd-udevd | 4 |
 | systemd-logind | 3 |
 | dbus-broker (system + session) | 4 |
-| systemd-timesyncd | 2 |
 | connmand + wpa_supplicant | 9 |
 | earlyoom, greetd | 2 |
 | systemd --user | 5 |
@@ -400,8 +398,8 @@ Measured as `MemTotal − MemAvailable` 60 s after the shell's first frame (incl
 | strata-wm incl. 2 × 1366×768 scan-out buffers (8 MB) | 24 |
 | strata-shell (fonts, glyph cache, surfaces) | 14 |
 | tmpfs (/run, /tmp, /dev/shm) contents | 4 |
-| **Design total** | **160** |
-| Headroom to the 250 MB budget | 90 |
+| **Design total** | **158** |
+| Headroom to the 250 MB budget | 92 |
 
 **On 1 GB:** same 160 MB, leaving ~800 MB plus zram (~1 GB virtual at ~2.5–3× compression).
 Realistic use: the desktop plus a light browser with 3–5 tabs, or office plus file manager.
@@ -410,7 +408,7 @@ Realistic use: the desktop plus a light browser with 3–5 tabs, or office plus 
 
 | Stage | Budget |
 |---|---|
-| GRUB: load kernel + lz4 initramfs (~9 MB) | 1.5 s |
+| GRUB: 1 s hidden menu + load kernel and lz4 initramfs | 2.5 s |
 | Kernel init, device probe | 2.0 s |
 | initramfs: find root, mount (no fsck when clean) | 0.8 s |
 | systemd: prefetch replay + `local-fs.target` | 2.5 s |
@@ -418,7 +416,7 @@ Realistic use: the desktop plus a light browser with 3–5 tabs, or office plus 
 | Greeter first frame | 1.0 s |
 | *(user types password — excluded)* | — |
 | Session: compositor + shell first frame | 1.5 s |
-| **Total** | **11.3 s** (budget 20 s, 8.7 s headroom) |
+| **Total** | **12.3 s** (budget 20 s, 7.7 s headroom) |
 
 Notes: BIOS POST time (2–10 s on old machines) is outside our control and excluded;
 `systemd-analyze` reports it on UEFI machines for reference. The first boot after

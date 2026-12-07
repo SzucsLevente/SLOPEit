@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Marks the end of boot for strata-prefetch (stops learning) and for the
+# benchmark (tests/). In Phase 2 "complete" means the login prompt is up;
+# from Phase 4 the shell creates the marker when it draws its first frame.
+[Unit]
+Description=STRATA: mark boot as complete
+After=multi-user.target getty.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/touch /run/strata/boot-complete
+
+[Install]
+WantedBy=multi-user.target
