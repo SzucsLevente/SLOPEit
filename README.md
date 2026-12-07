@@ -1,1 +1,37 @@
-# SLOPEit
+# STRATA
+
+A fast, stable everyday Linux distribution for 2008-era computers (Core 2 Duo, Athlon 64 X2,
+Atom; 1–2 GB RAM; old integrated graphics; spinning hard drives), with an original desktop
+interface called **Cross-Section**.
+
+> The screen is a geological cross-section of fixed layers, each with one meaning — the work you
+> are doing, the things related to it, and the machine underneath — and a single lens that drills
+> straight through all of them.
+
+## Documents
+
+| Document | Contents |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | base system (Debian 13), Wayland/wlroots stack, RAM/boot/CPU/disk budgets, build strategy, licensing, trade-offs |
+| [docs/DESIGN.md](docs/DESIGN.md) | Cross-Section concept, ASCII mockups, motion, colour/type tokens, low-end mode, accessibility, all keyboard shortcuts |
+
+## Performance budgets
+
+| Budget | Target | Design estimate |
+|---|---|---|
+| Idle RAM at desktop | < 250 MB | ~160 MB |
+| Boot to desktop (HDD, from bootloader) | < 20 s | ~11 s |
+| Idle CPU | ≈ 0 % | < 1 %, event-driven only |
+| UI animation | 60 fps or graceful degradation | FULL / LITE / STILL tiers + runtime guard |
+
+## Phases
+
+| # | Phase | Status |
+|---|---|---|
+| 1 | Architecture, design concept, mockups, shortcuts | **done** |
+| 2 | Base system: ISO build scripts, package lists, tuning, boots to TTY in a VM | next |
+| 3 | Compositor (`strata-wm`) + theme engine | — |
+| 4 | Shell: Spine, strata, command lens, notifications, lock screen | — |
+| 5 | Settings app + installer | — |
+| 6 | App selection, third-party theming, low-end mode | — |
+| 7 | QEMU tests (1 GB / 2 GB, no GPU), benchmark script, known limitations | — |
