@@ -151,7 +151,13 @@ DESKTOP_PROBES = [
     ("desktop_processes", "ps -eo rss=,comm= --sort=-rss | head -n 15"),
     ("desktop_gpu", "cat /proc/fb 2>/dev/null; ls /sys/class/drm; sudo grep -E 'drm|bochs|simpledrm|efifb' /proc/iomem | head -n 6; "
                     "dmesg 2>/dev/null | grep -iE 'simpledrm|efifb|bochs' | head -n 6"),
-    ("desktop_rss", "for p in strata-wm foot; do pid=$(pgrep -x $p | head -n 1); [ -n \"$pid\" ] && "
+    ("desktop_shell", "systemctl is-active greetd; pgrep -x strata-shell >/dev/null && echo strata-shell running; "
+                      "export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus; "
+                      "busctl --user -- call org.freedesktop.Notifications /org/freedesktop/Notifications "
+                      "org.freedesktop.Notifications Notify susssasa{sv}i STRATA 0 '' 'Live system' "
+                      "'Booted in QEMU without GPU acceleration' 0 0 -1 2>&1; "
+                      "strata-ctl lens; sleep 3"),
+    ("desktop_rss", "for p in strata-wm strata-shell foot; do pid=$(pgrep -x $p | head -n 1); [ -n \"$pid\" ] && "
                     "echo \"$p rss=$(awk '/^VmRSS/{print $2}' /proc/$pid/status)kB "
                     "anon=$(sudo awk '/^Pss_Anon/{print $2}' /proc/$pid/smaps_rollup)kB\"; done"),
 ]
@@ -247,7 +253,7 @@ def main():
     ap.add_argument("--report", default="tests/out", help="directory for the log and JSON report")
     ap.add_argument("--no-kvm", action="store_true", help="force software emulation even if KVM exists")
     ap.add_argument("--desktop", action="store_true",
-                    help="also check the desktop session on tty1 and take a screenshot of the screen")
+                    help="also check the desktop session (greetd autologin on tty1) and take a screenshot")
     ap.add_argument("-v", "--verbose", action="store_true", help="echo the serial console")
     args = ap.parse_args()
     args.cpu = args.cpu or ("n270" if args.arch == "i386" else "core2duo")
@@ -298,12 +304,13 @@ def main():
                 if os.path.exists(ppm):
                     ppm_to_png(ppm, shot)
                 report["desktop_screenshot"] = shot if os.path.exists(shot) else None
-                report["desktop_ok"] = "wayland-0" in results["desktop_socket"] and "foot" in results["desktop_spawn"]
+                report["desktop_ok"] = ("wayland-0" in results["desktop_socket"] and "foot" in results["desktop_spawn"]
+                                        and "strata-shell running" in results["desktop_shell"])
                 dm = dict(re.findall(r"^(\w+):\s+(\d+) kB", results["desktop_meminfo"], re.M))
                 if "MemTotal" in dm and "MemAvailable" in dm:
                     report["desktop_used_mib"] = round((int(dm["MemTotal"]) - int(dm["MemAvailable"])) / 1024, 1)
                 print(f"  desktop: {'running' if report['desktop_ok'] else 'NOT running'}, "
-                      f"memory in use with compositor + terminal: {report.get('desktop_used_mib')} MiB")
+                      f"memory in use with compositor + shell + terminal: {report.get('desktop_used_mib')} MiB")
                 print(f"  {results['desktop_rss']}")
             report["ok"] = True
             print(f"  memory in use (MemTotal - MemAvailable): {report.get('used_mib')} MiB")

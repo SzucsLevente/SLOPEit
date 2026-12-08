@@ -3,8 +3,9 @@
 Phase 3 delivers `strata-wm` (the Wayland compositor), `strata-ctl` (its
 command-line control), `libstrata` (shared configuration and theme code) and
 `strata-themegen` (one set of theme tokens → GTK, Qt and terminal themes).
-The shell drawn on top (Spine, lens, strata, notifications, lock screen) is
-Phase 4.
+The shell drawn on top (Spine, lens, strata, notifications, lock screen,
+login) is Phase 4: [SHELL.md](SHELL.md). `strata-wm --greeter` (the login
+screen's compositor mode) is described there.
 
 ## 1. Components
 
@@ -88,10 +89,11 @@ Keys.conf syntax: `Modifiers+Key = action [argument]`, modifiers `Super`,
 | `focus-prev`, `focus-app`, `focus` | id | focus changes |
 | `spawn` | app key or command | `[apps]` entries (`terminal`, `files`, …) or a command |
 | `exec` | command | run a command |
-| `screenshot` | `screen`/`window` | direct screenshots with grim (the tool UI is Phase 4) |
+| `screenshot` | `screen`/`window`/none | `screen` and `window` save directly with grim; no argument opens the screenshot rows in the lens |
 | `visual-mode` | `auto`/`full`/`lite`/`still`/`cycle` | visual tier |
 | `reduce-motion`, `lock`, `vt` n, `reload`, `quit` | | |
-| `lens`, `context`, `system`, `notifications`, `dnd`, `help`, `clipboard`, `command`, `session-menu`, `task-monitor`, `display-mode`, `text-size`, `screen-reader`, `high-contrast`, `clear-notifications` | | forwarded to the shell (Phase 4) |
+| `lens`, `context`, `system`, `notifications`, `dnd`, `help`, `clipboard`, `command`, `session-menu`, `task-monitor`, `display-mode`, `text-size`, `screen-reader`, `high-contrast`, `clear-notifications` | | forwarded to `strata-shell` ([SHELL.md](SHELL.md)) |
+| `volume`, `brightness` | `up`/`down`/`mute` | through the shell (Spine OSD); without the shell, `wpctl` / `brightnessctl` directly |
 
 ```bash
 strata-ctl state
@@ -133,7 +135,7 @@ and filters `hex`, `hexa`, `nohash`, `rgb`, `argb`, `alpha A`, `mix COLOR T`,
 | Test | Where | What it checks |
 |---|---|---|
 | `tests/compositor/headless-test.sh` | Debian 13 builder, headless backend, pixman, 1366×768 | 19 checks: output management, FILL, PAIR, float, levels and tags, Xwayland, level pruning, theme reload, tier pinning, own memory < 24 MB, idle CPU < 1 %, session lock survives a killed locker, clean exit; screenshots in `tests/out/phase3/` |
-| `tests/qemu/boot-test.py --desktop` | QEMU, no KVM, `-vga std` | the live ISO boots, autologin on tty1 starts the desktop through DRM/KMS, `strata-ctl` opens a terminal, memory is measured, the VGA screen is captured |
+| `tests/qemu/boot-test.py --desktop` | QEMU, no KVM, `-vga std` | the live ISO boots, greetd's autologin starts the desktop through DRM/KMS (Phase 3: a tty1 autostart), `strata-ctl` opens a terminal, memory is measured, the VGA screen is captured |
 
 ```bash
 sudo build/builder/builder.sh run /src/tests/compositor/headless-test.sh
@@ -162,12 +164,15 @@ Screen of the live ISO in QEMU (1 GB, BIOS, no GPU acceleration):
 
 ## 7. Known gaps and Phase 3 TODO list
 
+Status after Phase 4: the first four rows are done (see [SHELL.md](SHELL.md));
+the close animation moved to Phase 6.
+
 | Item | Planned |
 |---|---|
-| Shell-side actions (lens, strata, notifications, help, session menu, screenshot UI) are forwarded over `strata-shell-v1` but nothing answers yet; without the shell there is no Spine, so windows use the full width | Phase 4 |
-| `strata-lock` and the greeter do not exist yet; the `lock` action starts `strata-lock`. Locking itself is implemented and tested with `swaylock` | Phase 4 |
-| The live session starts the desktop from `/etc/profile.d` on tty1 (boot entry "text console only" skips it) until greetd + `strata-greet` arrive | Phase 4 |
-| Window close animation (needs a snapshot of the last frame) | Phase 4 |
+| Shell-side actions (lens, strata, notifications, help, session menu, screenshot UI) are forwarded over `strata-shell-v1` but nothing answers yet; without the shell there is no Spine, so windows use the full width | **done in Phase 4** |
+| `strata-lock` and the greeter do not exist yet; the `lock` action starts `strata-lock`. Locking itself is implemented and tested with `swaylock` | **done in Phase 4** |
+| The live session starts the desktop from `/etc/profile.d` on tty1 (boot entry "text console only" skips it) until greetd + `strata-greet` arrive | **done in Phase 4** (greetd) |
+| Window close animation (needs a snapshot of the last frame) | Phase 6 |
 | Magnifier zoom, sticky keys, slow keys | Phase 6 |
 | Touchscreens, drawing tablets, pointer constraints (games), input methods (text-input/input-method) | Phase 6 |
 | Display settings made with `wlr-randr` are not saved | Phase 5 (Settings) |

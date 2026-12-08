@@ -96,11 +96,15 @@ check "shell connected to strata-shell-v1" wait_for 3 sh -c "grep -q strata-shel
 	-m org.freedesktop.Notifications.GetServerInformation 2>/dev/null | grep -q STRATA"
 
 # --- first run ----------------------------------------------------------------
-shot 01-first-run 1.0
+# The card is up once the shell has drawn the Spine outline for rule 1;
+# under a sanitizer or a loaded machine that takes a moment.
+shot 01-first-run 1.5
 key -k Return
 shot 02-first-run-rule2 0.3
-key -k Return
-key -k Return
+for _ in 1 2 3 4 5 6; do   # the remaining rules; extra presses go nowhere
+	[ -f "$HOME/.local/state/strata/first-run" ] && break
+	key -k Return; sleep 0.3
+done
 check "first-run card dismissed and remembered" wait_for 2 test -f "$HOME/.local/state/strata/first-run"
 
 # --- lens: math, then copy the result -----------------------------------------

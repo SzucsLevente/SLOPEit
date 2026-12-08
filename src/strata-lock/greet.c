@@ -290,7 +290,8 @@ static gboolean readable(gint fd, GIOCondition cond, gpointer data)
 {
 	(void)data;
 	uint32_t len = 0;
-	if ((cond & (G_IO_HUP | G_IO_ERR)) || read(fd, &len, sizeof len) != sizeof len || len == 0 || len > 65536) {
+	/* A reply and the hang-up can arrive together: read what is there first. */
+	if (!(cond & G_IO_IN) || read(fd, &len, sizeof len) != sizeof len || len == 0 || len > 65536) {
 		auth_message(&auth, "greetd closed the connection", true);
 		auth.busy = true;
 		return G_SOURCE_REMOVE;
