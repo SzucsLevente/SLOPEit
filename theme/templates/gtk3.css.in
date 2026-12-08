@@ -1,0 +1,148 @@
+/* {{ marker }}
+ * STRATA colours and shapes for GTK 3 applications, on top of Adwaita
+ * ({{ theme.name }}, accent {{ accent }}). DESIGN.md §5: square corners, 1 px
+ * lines, accent only for focus and selection, no shadows or blur.
+ * Phase 6 extends this into a complete GTK 3 theme. */
+
+@define-color theme_bg_color {{ color.base }};
+@define-color theme_fg_color {{ color.text }};
+@define-color theme_base_color {{ color.raise }};
+@define-color theme_text_color {{ color.text }};
+@define-color theme_selected_bg_color {{ color.accent }};
+@define-color theme_selected_fg_color {{ color.void }};
+@define-color insensitive_bg_color {{ color.base }};
+@define-color insensitive_fg_color {{ color.faint }};
+@define-color insensitive_base_color {{ color.base }};
+@define-color theme_unfocused_bg_color {{ color.base }};
+@define-color theme_unfocused_fg_color {{ color.muted }};
+@define-color theme_unfocused_base_color {{ color.raise }};
+@define-color theme_unfocused_text_color {{ color.muted }};
+@define-color theme_unfocused_selected_bg_color {{ color.ridge }};
+@define-color theme_unfocused_selected_fg_color {{ color.text }};
+@define-color borders {{ color.line }};
+@define-color unfocused_borders {{ color.line }};
+@define-color warning_color {{ color.warn }};
+@define-color error_color {{ color.crit }};
+@define-color success_color {{ color.ok }};
+@define-color accent_color {{ color.accent }};
+
+* {
+	outline-color: {{ color.accent | alpha 0.8 }};
+	outline-style: solid;
+	outline-width: 1px;
+	-gtk-outline-radius: 0;
+}
+
+window, .background, dialog {
+	background-color: {{ color.base }};
+	color: {{ color.text }};
+}
+
+headerbar, .titlebar, toolbar, .toolbar, actionbar {
+	background-image: none;
+	background-color: {{ color.ridge }};
+	color: {{ color.text }};
+	border-color: {{ color.line }};
+	border-radius: 0;
+	box-shadow: none;
+	min-height: 32px;
+}
+
+headerbar .title { font-weight: normal; }
+headerbar .subtitle { color: {{ color.muted }}; }
+
+button {
+	background-image: none;
+	background-color: {{ color.ridge }};
+	color: {{ color.text }};
+	border: 1px solid {{ color.line }};
+	border-radius: 0;
+	box-shadow: none;
+	text-shadow: none;
+	-gtk-icon-shadow: none;
+}
+button:hover { background-color: {{ color.ridge | mix color.text 0.06 }}; }
+button:active, button:checked {
+	background-color: {{ color.raise }};
+	box-shadow: inset 0 -2px {{ color.accent }};
+}
+button:disabled { color: {{ color.faint }}; background-color: {{ color.base }}; }
+button.suggested-action {
+	background-color: {{ color.accent }};
+	color: {{ color.void }};
+	border-color: {{ color.accent }};
+}
+button.destructive-action {
+	background-color: {{ color.crit }};
+	color: {{ color.void }};
+	border-color: {{ color.crit }};
+}
+button.flat { border-color: transparent; background-color: transparent; }
+
+entry, spinbutton, textview text, .view, treeview.view, iconview, list, row {
+	background-image: none;
+	background-color: {{ color.raise }};
+	color: {{ color.text }};
+	border-radius: 0;
+	box-shadow: none;
+}
+entry, spinbutton { border: 1px solid {{ color.line }}; }
+entry:focus, spinbutton:focus { border-color: {{ color.accent }}; box-shadow: inset 0 -2px {{ color.accent }}; }
+
+selection, *:selected, row:selected, .view:selected, treeview.view:selected,
+iconview:selected, textview text selection {
+	background-color: {{ color.ridge }};
+	color: {{ color.text }};
+	box-shadow: inset 3px 0 {{ color.accent }};
+}
+
+menu, .menu, .context-menu, popover, popover.background {
+	background-color: {{ color.raise }};
+	color: {{ color.text }};
+	border: 1px solid {{ color.line }};
+	border-radius: 0;
+	box-shadow: 4px 4px 0 {{ color.void }};
+	padding: 4px 0;
+}
+menuitem:hover, modelbutton:hover { background-color: {{ color.ridge }}; box-shadow: inset 3px 0 {{ color.accent }}; }
+
+tooltip, tooltip.background {
+	background-color: {{ color.ridge }};
+	color: {{ color.text }};
+	border: 1px solid {{ color.line }};
+	border-radius: 0;
+}
+
+notebook > header { background-color: {{ color.base }}; border-color: {{ color.line }}; }
+notebook > header tab { border-radius: 0; color: {{ color.muted }}; }
+notebook > header tab:checked { color: {{ color.text }}; box-shadow: inset 0 -2px {{ color.accent }}; }
+
+scrollbar { background-color: transparent; border: none; }
+scrollbar slider {
+	min-width: 6px;
+	min-height: 6px;
+	border-radius: 0;
+	background-color: {{ color.faint }};
+	border: 2px solid transparent;
+}
+scrollbar slider:hover { background-color: {{ color.muted }}; }
+
+check, radio {
+	background-image: none;
+	background-color: {{ color.raise }};
+	border: 1px solid {{ color.muted }};
+	color: {{ color.void }};
+}
+radio { border-radius: 100%; }
+check:checked, radio:checked { background-color: {{ color.accent }}; border-color: {{ color.accent }}; }
+
+switch { border-radius: 0; background-color: {{ color.ridge }}; border: 1px solid {{ color.line }}; }
+switch:checked { background-color: {{ color.accent }}; }
+switch slider { border-radius: 0; background-color: {{ color.text }}; border: none; box-shadow: none; }
+
+progressbar progress, scale highlight, levelbar block.filled { background-color: {{ color.accent }}; border-radius: 0; }
+progressbar trough, scale trough, levelbar trough { background-color: {{ color.ridge }}; border-radius: 0; }
+scale slider { border-radius: 0; background-color: {{ color.text }}; }
+
+separator { background-color: {{ color.line }}; min-width: 1px; min-height: 1px; }
+.sidebar, placessidebar, stacksidebar { background-color: {{ color.base }}; border-color: {{ color.line }}; }

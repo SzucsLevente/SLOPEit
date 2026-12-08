@@ -1,0 +1,31 @@
+# {{ marker }}
+# foot terminal: STRATA font and colours ({{ theme.name }}, accent {{ accent }}).
+[main]
+font={{ font.mono }}:size={{ font.size | pt }}
+pad=8x6
+
+[cursor]
+color={{ color.void | nohash }} {{ color.accent | nohash }}
+
+[colors]
+foreground={{ color.text | nohash }}
+background={{ color.base | nohash }}
+selection-foreground={{ color.text | nohash }}
+selection-background={{ color.ridge | mix color.accent 0.25 | nohash }}
+urls={{ color.accent | nohash }}
+regular0={{ color.void | nohash }}
+regular1={{ color.crit | nohash }}
+regular2={{ color.ok | nohash }}
+regular3={{ color.warn | nohash }}
+regular4={{ accent.ion | nohash }}
+regular5={{ accent.flare | nohash }}
+regular6={{ accent.signal | nohash }}
+regular7={{ color.muted | nohash }}
+bright0={{ color.faint | nohash }}
+bright1={{ color.crit | mix color.text 0.25 | nohash }}
+bright2={{ color.ok | mix color.text 0.25 | nohash }}
+bright3={{ color.warn | mix color.text 0.25 | nohash }}
+bright4={{ accent.ion | mix color.text 0.25 | nohash }}
+bright5={{ accent.flare | mix color.text 0.25 | nohash }}
+bright6={{ accent.signal | mix color.text 0.25 | nohash }}
+bright7={{ color.text | nohash }}

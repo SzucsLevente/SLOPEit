@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="strata_shell_v1">
+  <copyright>
+    SPDX-License-Identifier: GPL-3.0-or-later
+    Copyright 2026 STRATA developers
+  </copyright>
+
+  <description summary="private protocol between strata-wm and STRATA's own processes">
+    strata-wm offers this global only to STRATA's own executables (strata-shell,
+    strata-lock, strata-ctl); other clients never see it. It carries what the
+    shell needs to draw the Spine, the Context stratum and the window switcher,
+    and lets the shell and strata-ctl run compositor actions.
+
+    State is sent as a batch of level and window events followed by done. The
+    compositor sends the complete state after get_state and after any change.
+  </description>
+
+  <interface name="strata_shell_manager_v1" version="1">
+    <enum name="level_flags" bitfield="true">
+      <entry name="current" value="1" summary="shown on the focused output"/>
+      <entry name="attention" value="2" summary="a window here asked for attention"/>
+      <entry name="visible" value="4" summary="shown on some output"/>
+    </enum>
+
+    <enum name="window_flags" bitfield="true">
+      <entry name="focused" value="1"/>
+      <entry name="floating" value="2"/>
+      <entry name="fullscreen" value="4"/>
+      <entry name="attention" value="8"/>
+      <entry name="xwayland" value="16"/>
+      <entry name="paired" value="32" summary="one of the two windows of a PAIR layout"/>
+    </enum>
+
+    <enum name="tier">
+      <entry name="full" value="0"/>
+      <entry name="lite" value="1"/>
+      <entry name="still" value="2"/>
+    </enum>
+
+    <enum name="switcher_state">
+      <entry name="update" value="0" summary="switching started or the selection moved"/>
+      <entry name="commit" value="1" summary="the selected window was focused"/>
+      <entry name="cancel" value="2" summary="switching was cancelled"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="get_state">
+      <description summary="ask for the complete state">
+        The compositor answers with level, window, visual_tier and done events.
+      </description>
+    </request>
+
+    <request name="run_action">
+      <description summary="run a compositor action">
+        Runs an action by name, with the same names and arguments as
+        keys.conf (for example "level" "3", "close", "spawn" "terminal").
+      </description>
+      <arg name="action" type="string"/>
+      <arg name="argument" type="string" allow-null="true"/>
+    </request>
+
+    <event name="level">
+      <arg name="index" type="uint" summary="1-based level number"/>
+      <arg name="name" type="string" summary="user-given name, may be empty"/>
+      <arg name="windows" type="uint"/>
+      <arg name="flags" type="uint" enum="level_flags"/>
+    </event>
+
+    <event name="window">
+      <arg name="id" type="uint" summary="stable for the window's lifetime"/>
+      <arg name="level" type="uint"/>
+      <arg name="position" type="uint" summary="1-based most-recently-used position in its level"/>
+      <arg name="app_id" type="string"/>
+      <arg name="title" type="string"/>
+      <arg name="flags" type="uint" enum="window_flags"/>
+    </event>
+
+    <event name="visual_tier">
+      <arg name="tier" type="uint" enum="tier"/>
+      <arg name="reason" type="string" summary="human-readable, e.g. 'pixman, 2 GB, 7.8 ms/frame'"/>
+    </event>
+
+    <event name="done">
+      <description summary="end of a state batch"/>
+    </event>
+
+    <event name="stratum">
+      <description summary="a key binding asks the shell to open or toggle a stratum">
+        Sent for actions that belong to the shell: "lens", "context",
+        "system", "notifications", "help", "session-menu" and others.
+      </description>
+      <arg name="name" type="string"/>
+      <arg name="argument" type="string" allow-null="true"/>
+    </event>
+
+    <event name="switcher">
+      <description summary="Alt+Tab window switching">
+        The compositor raises the selected window live; the shell shows the
+        list in the Context stratum.
+      </description>
+      <arg name="state" type="uint" enum="switcher_state"/>
+      <arg name="selected" type="uint" summary="window id"/>
+    </event>
+  </interface>
+</protocol>

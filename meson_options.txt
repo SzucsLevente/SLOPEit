@@ -1,0 +1,3 @@
+option('desktop', type : 'boolean', value : true,
+  description : 'Build the desktop (compositor, theme engine); off builds only base-system tools')
+option('xwayland', type : 'feature', value : 'auto', description : 'X11 programs through Xwayland')

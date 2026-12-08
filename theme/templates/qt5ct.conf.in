@@ -1,0 +1,15 @@
+# {{ marker }}
+[Appearance]
+color_scheme_path={{ path.config }}/qt5ct/colors/strata.conf
+custom_palette=true
+style=Fusion
+standard_dialogs=default
+
+[Fonts]
+fixed="{{ font.mono }},{{ font.size | pt }},-1,5,50,0,0,0,0,0"
+general="{{ font.sans }},{{ font.size | pt }},-1,5,50,0,0,0,0,0"
+
+[Interface]
+gui_effects=@Invalid()
+menus_have_icons=true
+stylesheets=@Invalid()

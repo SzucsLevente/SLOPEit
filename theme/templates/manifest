@@ -1,0 +1,16 @@
+# strata-themegen outputs: TEMPLATE  DESTINATION  MODE
+#   replace  STRATA owns the file; rewritten whenever its content changes
+#   managed  written only while missing or still carrying the generated marker,
+#            so a file the user wrote is never overwritten
+gtk3.css.in             ~/.config/gtk-3.0/strata.css              replace
+gtk-import.css.in       ~/.config/gtk-3.0/gtk.css                 managed
+gtk3-settings.ini.in    ~/.config/gtk-3.0/settings.ini            managed
+gtk4.css.in             ~/.config/gtk-4.0/strata.css              replace
+gtk-import.css.in       ~/.config/gtk-4.0/gtk.css                 managed
+qt-colors.conf.in       ~/.config/qt5ct/colors/strata.conf        replace
+qt5ct.conf.in           ~/.config/qt5ct/qt5ct.conf                managed
+qt-colors.conf.in       ~/.config/qt6ct/colors/strata.conf        replace
+qt6ct.conf.in           ~/.config/qt6ct/qt6ct.conf                managed
+foot-colors.ini.in      ~/.config/foot/strata-colors.ini          replace
+foot.ini.in             ~/.config/foot/foot.ini                   managed
+tokens.env.in           ~/.local/state/strata/theme.env           replace

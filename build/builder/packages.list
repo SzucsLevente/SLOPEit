@@ -1,0 +1,28 @@
+# Packages in the Debian 13 build chroot (build/builder/builder.sh).
+# --- build tools
+meson
+ninja-build
+pkgconf
+dpkg-dev
+# --- compositor and shell libraries
+libwlroots-0.18-dev
+libwayland-dev
+libwayland-bin              # wayland-scanner
+wayland-protocols
+libxkbcommon-dev
+libpixman-1-dev
+libinput-dev
+libdrm-dev
+libudev-dev
+libfcft-dev
+libfontconfig-dev
+libxcb1-dev
+libxcb-icccm4-dev
+# --- headless tests of the compositor (tests/compositor/)
+foot
+grim
+xwayland
+x11-apps
+wayland-utils
+fonts-jetbrains-mono
+fonts-dejavu-core
