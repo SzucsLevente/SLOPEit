@@ -4,6 +4,7 @@
 
 #define _GNU_SOURCE
 #include <stdbool.h>
+#include <sys/types.h>
 #include <stdint.h>
 #include <time.h>
 #include <wayland-server-core.h>
@@ -267,6 +268,8 @@ struct server {
 
 	int idle_inhibitors;
 	char socket[64];
+	bool greeter;                  /* --greeter: login screen only, no bindings or shell */
+	pid_t greeter_pid;
 	bool lens_open;
 
 	struct wl_listener new_output, new_input, new_xdg_toplevel, new_xdg_popup,

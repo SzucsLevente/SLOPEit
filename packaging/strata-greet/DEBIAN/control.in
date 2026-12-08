@@ -1,0 +1,11 @@
+Package: strata-greet
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: x11
+Priority: optional
+Depends: @SHLIBS@, strata-wm (= @VERSION@), greetd
+Description: STRATA login screen (greetd greeter)
+ strata-greet is the graphical login screen of STRATA. greetd runs it inside
+ "strata-wm --greeter"; it shows the same layout as the lock screen, with the
+ people on the machine as a list. Boot with "strata.text" for a text login.

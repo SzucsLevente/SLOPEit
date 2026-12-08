@@ -145,10 +145,21 @@ finish_deb "$p" strata-theme "$ARCH" "$(shlibs /usr/bin/strata-themegen)"
 # --- strata-wm ---------------------------------------------------------------------
 p=$WORK/strata-wm
 take "$p" /usr/bin/strata-wm /usr/bin/strata-ctl /usr/bin/strata-session \
-	/usr/share/wayland-sessions/strata.desktop /usr/share/strata/defaults \
-	/etc/profile.d/zz-strata-autostart.sh
+	/usr/share/wayland-sessions/strata.desktop /usr/share/strata/defaults
 write_copyright "$p" strata-wm
 finish_deb "$p" strata-wm "$ARCH" "$(shlibs /usr/bin/strata-wm /usr/bin/strata-ctl)"
+
+# --- strata-shell (shell and lock screen) ------------------------------------------
+p=$WORK/strata-shell
+take "$p" /usr/bin/strata-shell /usr/bin/strata-lock /etc/pam.d/strata-lock
+write_copyright "$p" strata-shell
+finish_deb "$p" strata-shell "$ARCH" "$(shlibs /usr/bin/strata-shell /usr/bin/strata-lock)"
+
+# --- strata-greet (login screen) ---------------------------------------------------
+p=$WORK/strata-greet
+take "$p" /usr/bin/strata-greet /etc/greetd/strata.toml /usr/lib/systemd/system/greetd.service.d/strata.conf
+write_copyright "$p" strata-greet
+finish_deb "$p" strata-greet "$ARCH" "$(shlibs /usr/bin/strata-greet)"
 
 # --- strata-fonts (data only) ---------------------------------------------------------
 p=$WORK/strata-fonts

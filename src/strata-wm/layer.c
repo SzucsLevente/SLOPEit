@@ -131,6 +131,7 @@ static void layer_map(struct wl_listener *li, void *data)
 		int ms = tier_duration(s, strcmp(l->ls->namespace, "strata-toast") == 0
 					     ? s->theme.motion.toast_in : s->theme.motion.panel_in);
 		if (ms > 0) {
+			l->slide.data = l; /* slide_step reads it before anim_start sets it */
 			slide_step(&l->slide, 0.0);
 			anim_start(s, &l->slide, ms, EASE_DECEL, slide_step, slide_done, l);
 		}

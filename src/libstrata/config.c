@@ -127,3 +127,73 @@ const char *strata_config_get(const struct strata_config *c, const char *section
 	const char *v = strata_ini_get(&c->ini, section, key);
 	return v && *v ? v : fallback;
 }
+
+int strata_config_write_user(const char *section, const char *key, const char *value)
+{
+	char path[PATH_MAX], dir[PATH_MAX];
+	strata_config_path("strata.conf", path, sizeof path);
+	snprintf(dir, sizeof dir, "%s", path);
+	*strrchr(dir, '/') = '\0';
+	if (strata_mkdir_p(dir, 0755) < 0)
+		return -1;
+	/* Read the file line by line; replace or drop the key inside SECTION,
+	 * or append it at the end of SECTION (or of the file). */
+	FILE *in = fopen(path, "re");
+	size_t cap = 4096, len = 0;
+	char *out = malloc(cap);
+	if (!out)
+		return -1;
+	out[0] = '\0';
+	bool in_section = false, done = false;
+	char line[1024];
+#define APPEND(str) do { size_t l_ = strlen(str); \
+		if (len + l_ + 1 > cap) { cap = (len + l_ + 1) * 2; char *n_ = realloc(out, cap); if (!n_) { free(out); if (in) fclose(in); return -1; } out = n_; } \
+		memcpy(out + len, str, l_ + 1); len += l_; } while (0)
+	char kv[1200];
+	snprintf(kv, sizeof kv, "%s = %s\n", key, value ? value : "");
+	if (in) {
+		while (fgets(line, sizeof line, in)) {
+			char *t = line;
+			while (*t == ' ' || *t == '\t') t++;
+			if (*t == '[') {
+				if (in_section && !done && value && *value) { APPEND(kv); done = true; }
+				char name[128] = "";
+				sscanf(t, "[%127[^]]", name);
+				in_section = strcmp(name, section) == 0;
+			} else if (in_section && !done) {
+				size_t kl = strlen(key);
+				if (strncmp(t, key, kl) == 0 && (t[kl] == ' ' || t[kl] == '=' || t[kl] == '\t')) {
+					if (value && *value)
+						APPEND(kv);
+					done = true;
+					continue;
+				}
+			}
+			APPEND(line);
+		}
+		fclose(in);
+	}
+	if (!done && value && *value) {
+		if (!in_section) {
+			char hdr[160];
+			snprintf(hdr, sizeof hdr, "%s[%s]\n", len && out[len - 1] != '\n' ? "\n" : len ? "\n" : "", section);
+			APPEND(hdr);
+		}
+		APPEND(kv);
+	}
+#undef APPEND
+	char tmp[PATH_MAX + 8];
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	FILE *f = fopen(tmp, "we");
+	if (!f) {
+		free(out);
+		return -1;
+	}
+	fputs(out, f);
+	free(out);
+	if (fclose(f) != 0 || rename(tmp, path) < 0) {
+		unlink(tmp);
+		return -1;
+	}
+	return 0;
+}

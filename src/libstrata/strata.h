@@ -126,6 +126,9 @@ const char *strata_config_get(const struct strata_config *c, const char *section
 			      const char *key, const char *fallback);
 enum strata_visual_mode strata_visual_mode_parse(const char *s);
 const char *strata_visual_mode_name(enum strata_visual_mode m);
+/* Set SECTION.KEY = VALUE in the user's strata.conf, keeping everything else
+ * (other keys, comments, order). An empty VALUE removes the key. Returns 0. */
+int strata_config_write_user(const char *section, const char *key, const char *value);
 
 /* ----------------------------------------------------------------- paths */
 

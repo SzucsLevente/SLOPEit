@@ -58,8 +58,19 @@ for unit in apt-daily.timer apt-daily-upgrade.timer e2scrub_all.timer fstrim.tim
 	    man-db.timer systemd-timesyncd.service connman-wait-online.service; do
 	in_root systemctl disable "$unit" >/dev/null 2>&1 || true
 done
-# Boot to a text login in Phase 2; Phase 4 switches to graphical.target.
-in_root systemctl set-default multi-user.target >/dev/null
+# Boot to the greetd login screen ("strata.text" on the kernel command line
+# keeps the text console: greetd.service is conditional on its absence).
+in_root systemctl enable greetd.service >/dev/null 2>&1
+in_root systemctl set-default graphical.target >/dev/null
+# The live system logs in its user straight away; the installer (Phase 5)
+# removes this section so installed systems show the login screen.
+cat >> "$ROOT/etc/greetd/strata.toml" <<'EOF'
+
+# Live system only: log in the live user without a password prompt.
+[initial_session]
+command = "strata-session"
+user = "strata"
+EOF
 
 echo "I: STRATA customize: initramfs (lz4, live-boot)"
 in_root update-initramfs -u -k all >/dev/null

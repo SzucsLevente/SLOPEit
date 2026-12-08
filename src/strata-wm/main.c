@@ -284,6 +284,43 @@ static void server_finish(struct server *s)
 	strata_config_finish(&s->config);
 }
 
+/* ---------------------------------------------------------------- greeter */
+
+/* greetd starts "strata-wm --greeter": the greeter is a direct child (not a
+ * detached scope like apps), so its exit, after greetd has started the user
+ * session, ends the compositor. */
+static pid_t spawn_greeter(const char *command)
+{
+	pid_t pid = fork();
+	if (pid < 0) {
+		LOG(ERROR, "fork: %s", strerror(errno));
+		return -1;
+	}
+	if (pid == 0) {
+		sigset_t set;
+		sigemptyset(&set);
+		sigprocmask(SIG_SETMASK, &set, NULL);
+		signal(SIGPIPE, SIG_DFL);
+		execl("/bin/sh", "/bin/sh", "-c", command, (char *)NULL);
+		_exit(127);
+	}
+	LOG(INFO, "greeter: %s (pid %d)", command, (int)pid);
+	return pid;
+}
+
+static int on_child(int sig, void *data)
+{
+	(void)sig;
+	struct server *s = data;
+	int status;
+	if (s->greeter_pid > 0 && waitpid(s->greeter_pid, &status, WNOHANG) == s->greeter_pid) {
+		LOG(INFO, "greeter exited (status %d): exiting", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+		s->greeter_pid = 0;
+		wl_display_terminate(s->display);
+	}
+	return 0;
+}
+
 /* ------------------------------------------------------------------- main */
 
 static void usage(FILE *f)
@@ -292,6 +329,8 @@ static void usage(FILE *f)
 		"Usage: strata-wm [options]\n"
 		"  -s, --startup CMD   run CMD once the compositor is ready (repeatable)\n"
 		"      --no-shell      do not start the shell from strata.conf\n"
+		"      --greeter[=CMD] login screen: run CMD (default strata-greet) with no\n"
+		"                      bindings, shell or autostart, and exit when it exits\n"
 		"      --probe WxH     run the visual-tier benchmark for a WxH output and exit\n"
 		"  -d, --debug         verbose log\n"
 		"  -v, --version\n"
@@ -303,6 +342,7 @@ int main(int argc, char **argv)
 	static const struct option longopts[] = {
 		{ "startup", required_argument, NULL, 's' },
 		{ "no-shell", no_argument, NULL, 'n' },
+		{ "greeter", optional_argument, NULL, 'g' },
 		{ "probe", required_argument, NULL, 'p' },
 		{ "debug", no_argument, NULL, 'd' },
 		{ "version", no_argument, NULL, 'v' },
@@ -312,6 +352,7 @@ int main(int argc, char **argv)
 	char *startup[16];
 	int nstartup = 0, c;
 	bool no_shell = false, debug = false;
+	const char *greeter = NULL;
 	while ((c = getopt_long(argc, argv, "s:dvh", longopts, NULL)) != -1) {
 		switch (c) {
 		case 's':
@@ -319,6 +360,7 @@ int main(int argc, char **argv)
 				startup[nstartup++] = optarg;
 			break;
 		case 'n': no_shell = true; break;
+		case 'g': greeter = optarg ? optarg : "strata-greet"; break;
 		case 'd': debug = true; break;
 		case 'p': {
 			int w = 0, h = 0;
@@ -341,6 +383,7 @@ int main(int argc, char **argv)
 
 	wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, NULL);
 	struct server s = { 0 };
+	s.greeter = greeter != NULL;
 	wl_list_init(&s.outputs);
 	wl_list_init(&s.keyboards);
 	wl_list_init(&s.anims);
@@ -408,7 +451,8 @@ int main(int argc, char **argv)
 	}
 	snprintf(s.socket, sizeof s.socket, "%s", sock);
 	setup_environment(&s);
-	xwayland_init(&s);
+	if (!s.greeter)
+		xwayland_init(&s);
 
 	if (!wlr_backend_start(s.backend)) {
 		LOG(ERROR, "cannot start the backend");
@@ -419,21 +463,28 @@ int main(int argc, char **argv)
 	LOG(INFO, "strata-wm %s on WAYLAND_DISPLAY=%s, theme %s/%s, tier %d (%s)", STRATA_VERSION,
 	    s.socket, s.theme.id, s.theme.accent_name, s.tier, s.tier_reason);
 
-	struct wl_event_source *sig[4] = {
+	struct wl_event_source *sig[5] = {
 		wl_event_loop_add_signal(s.loop, SIGTERM, on_signal, &s),
 		wl_event_loop_add_signal(s.loop, SIGINT, on_signal, &s),
 		wl_event_loop_add_signal(s.loop, SIGHUP, on_signal, &s),
-		NULL,
+		NULL, NULL,
 	};
 	signal(SIGPIPE, SIG_IGN);
 
-	export_to_user_manager(&s);
-	if (!no_shell)
+	if (s.greeter) {
+		sig[3] = wl_event_loop_add_signal(s.loop, SIGCHLD, on_child, &s);
+		s.greeter_pid = spawn_greeter(greeter);
+		if (s.greeter_pid < 0)
+			wl_display_terminate(s.display);
+	} else {
+		export_to_user_manager(&s);
+	}
+	if (!no_shell && !s.greeter)
 		server_spawn(&s, strata_config_get(&s.config, "session", "shell", NULL));
-	const char *autostart = strata_config_get(&s.config, "session", "autostart", NULL);
+	const char *autostart = s.greeter ? NULL : strata_config_get(&s.config, "session", "autostart", NULL);
 	if (autostart)
 		server_spawn(&s, autostart);
-	for (int i = 0; i < nstartup; i++)
+	for (int i = 0; i < nstartup && !s.greeter; i++)
 		server_spawn(&s, startup[i]);
 
 	wl_display_run(s.display);

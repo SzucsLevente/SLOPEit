@@ -117,6 +117,11 @@ static void load_file(struct server *s, const char *path)
 void bindings_load(struct server *s)
 {
 	char path[PATH_MAX];
+	/* The login screen runs as an unprivileged user before anyone has
+	 * logged in: no binding may start a program there. VT switching is
+	 * handled in input.c and still works. */
+	if (s->greeter)
+		return;
 	if (strata_find_data_file("defaults/keys.conf", path, sizeof path))
 		load_file(s, path);
 	else {
@@ -240,13 +245,25 @@ static void set_tier_mode(struct server *s, const char *mode)
 static const char *const shell_actions[] = {
 	"lens", "context", "system", "notifications", "dnd", "help", "clipboard",
 	"command", "session-menu", "task-monitor", "display-mode", "text-size",
-	"screen-reader", "high-contrast", "clear-notifications",
+	"screen-reader", "high-contrast", "clear-notifications", "volume", "brightness",
 };
 
 void action_run(struct server *s, const char *a, const char *arg)
 {
 	struct view *f = s->focused;
 	LOG(DEBUG, "action %s %s", a, arg ? arg : "");
+	/* Volume and brightness show an OSD in the Spine; without the shell
+	 * they still work, just without feedback. */
+	if ((!strcmp(a, "volume") || !strcmp(a, "brightness")) && !ipc_has_shell(s)) {
+		bool down = arg && !strcmp(arg, "down"), mute = arg && !strcmp(arg, "mute");
+		if (!strcmp(a, "brightness"))
+			server_spawn(s, down ? "brightnessctl -q set 5%-" : "brightnessctl -q set 5%+");
+		else
+			server_spawn(s, mute ? "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+				     : down ? "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+					    : "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+");
+		return;
+	}
 	for (size_t i = 0; i < sizeof shell_actions / sizeof shell_actions[0]; i++)
 		if (!strcmp(a, shell_actions[i])) {
 			if (!ipc_has_shell(s))

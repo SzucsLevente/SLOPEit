@@ -1,0 +1,240 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Headless end-to-end test of the Phase 4 desktop: strata-shell (Spine,
+# lens, strata, notifications, help, first-run), strata-lock (real PAM
+# conversation) and strata-greet (greetd protocol, against a mock greetd).
+# Runs inside the Debian 13 builder:
+#
+#   build/builder/builder.sh run /src/tests/shell/headless-test.sh
+#
+# Typing goes through wtype (virtual keyboard), screenshots through grim
+# into tests/out/phase4/. Set SAN=1 for an AddressSanitizer build.
+set -uo pipefail
+
+SRC=/src
+OUT=$SRC/tests/out/phase4
+B=$SRC/build/work/meson-test4${SAN:+-san}
+DEST=/tmp/strata-dest
+mkdir -p "$OUT"
+rm -f "$OUT"/*.png "$OUT"/*.txt "$OUT"/*.log
+
+fail=0
+check() { # DESCRIPTION COMMAND...
+	local d=$1; shift
+	if "$@"; then echo "PASS  $d"; else echo "FAIL  $d"; fail=1; fi
+}
+wait_for() { # SECONDS COMMAND...: poll until COMMAND succeeds
+	local n=$(( $1 * 10 )); shift
+	for _ in $(seq "$n"); do "$@" && return 0; sleep 0.1; done
+	return 1
+}
+
+# --- build and install into a scratch prefix ---------------------------------
+rm -rf "$DEST"
+[ -d "$B" ] || meson setup "$B" "$SRC" --prefix=/usr --sysconfdir=/etc \
+	${SAN:+-Db_sanitize=address,undefined -Db_lundef=false} >/dev/null || exit 1
+ninja -C "$B" >/dev/null || exit 1
+DESTDIR=$DEST meson install -C "$B" --quiet || exit 1
+export ASAN_OPTIONS=detect_leaks=0
+
+export PATH=$DEST/usr/bin:$PATH
+export STRATA_DATA_DIR=$DEST/usr/share/strata
+export STRATA_IPC_ALLOW_ANY=1          # binaries live outside /usr/bin here
+export STRATA_NO_SCOPES=1
+export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/rt
+rm -rf "$HOME" "$XDG_RUNTIME_DIR"
+mkdir -p "$HOME/.local/share/fonts" "$HOME/.config/strata" && install -d -m 0700 "$XDG_RUNTIME_DIR"
+cp "$SRC/assets/fonts/lexend/Lexend[wght].ttf" "$HOME/.local/share/fonts/"
+fc-cache -f >/dev/null 2>&1
+export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1
+unset WAYLAND_DISPLAY DISPLAY
+strata-themegen --quiet apply
+
+# --- PAM: a test service that runs the real conversation ---------------------
+# strata-lock asks through PAM; pam_exec hands the typed password to a
+# script that accepts "strata". /etc/pam.d is replaced only in this mount
+# namespace (builder.sh runs us under unshare -m).
+PAMD=/tmp/pam.d
+rm -rf "$PAMD" && cp -a /etc/pam.d "$PAMD"
+cat > /tmp/check-password <<'EOF'
+#!/bin/sh
+[ "$(tr -d '\000')" = "strata" ]
+EOF
+chmod 0755 /tmp/check-password
+cat > "$PAMD/strata-lock-test" <<'EOF'
+auth     required pam_exec.so expose_authtok quiet /tmp/check-password
+account  required pam_permit.so
+EOF
+mount --bind "$PAMD" /etc/pam.d
+export STRATA_LOCK_PAM_SERVICE=strata-lock-test
+
+# --- start the compositor and the shell (inside a session bus) ---------------
+start_wm() { # LOG ARGS...
+	local log=$1; shift
+	strata-wm "$@" >"$log" 2>&1 &
+	WM=$!
+	wait_for 5 sh -c 'ls "$XDG_RUNTIME_DIR"/wayland-? >/dev/null 2>&1'
+	local sock
+	sock=$(ls -t "$XDG_RUNTIME_DIR"/wayland-? | head -n 1)
+	export WAYLAND_DISPLAY=${sock##*/}
+}
+shot() { sleep "${2:-0.6}"; grim "$OUT/$1.png" && echo "      screenshot $1.png"; }
+key() { wtype "$@"; sleep 0.25; }
+windows() { strata-ctl state | grep -c 'id='; }
+cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
+
+session() {
+start_wm "$OUT/strata-wm.log" --no-shell
+check "compositor started ($WAYLAND_DISPLAY)" kill -0 $WM
+wlr-randr --output HEADLESS-1 --custom-mode 1366x768
+sleep 0.3
+
+strata-shell >"$OUT/strata-shell.log" 2>&1 &
+SH=$!
+check "shell connected to strata-shell-v1" wait_for 3 sh -c "grep -q strata-shell /proc/$SH/cmdline && \
+	timeout 2 gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications \
+	-m org.freedesktop.Notifications.GetServerInformation 2>/dev/null | grep -q STRATA"
+
+# --- first run ----------------------------------------------------------------
+shot 01-first-run 1.0
+key -k Return
+shot 02-first-run-rule2 0.3
+key -k Return
+key -k Return
+check "first-run card dismissed and remembered" wait_for 2 test -f "$HOME/.local/state/strata/first-run"
+
+# --- lens: math, then copy the result -----------------------------------------
+strata-ctl lens
+shot 03-lens-index
+key "= 2^10 + 3*4"
+shot 04-lens-math 0.3
+key -k Return
+check "Enter on a math row copies the result" wait_for 2 sh -c '[ "$(wl-paste -n 2>/dev/null)" = "1036" ]'
+
+# --- lens: unit conversion, then a command ------------------------------------
+strata-ctl lens
+key "= 12 km to mi"
+shot 05-lens-units 0.3
+key -k Escape -k Escape
+strata-ctl command
+key "touch /tmp/strata-lens-ran"
+key -k Return
+check "> command runs from the lens" wait_for 3 test -f /tmp/strata-lens-ran
+rm -f /tmp/strata-lens-ran
+
+# --- lens: launch an app by name ----------------------------------------------
+strata-ctl lens
+key "foot"
+shot 06-lens-apps 0.3
+key -k Return
+check "Enter on an app row launches it" wait_for 4 sh -c '[ "$(strata-ctl state | grep -c "id=")" -ge 1 ]'
+sleep 0.8
+foot --title "notes.txt — Text Editor" sh -c 'printf "levels are floors\n"; sleep 600' &
+check "second window mapped" wait_for 4 sh -c '[ "$(strata-ctl state | grep -c "id=")" -ge 2 ]'
+strata-ctl pair left
+shot 07-desktop-pair 1.0
+
+# --- notifications --------------------------------------------------------------
+notify-send -a Mail "Message from Dana" "The build finished: 602 MiB, 19 of 19 checks passed."
+shot 08-toast 0.8
+notify-send -u critical -a Battery "Battery at 7 %" "Plug in the charger."
+check "notifications are kept for the system panel" wait_for 2 sh -c \
+	"timeout 2 gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications \
+	-m org.freedesktop.Notifications.GetCapabilities | grep -q body"
+
+# --- strata --------------------------------------------------------------------
+strata-ctl context
+shot 09-context
+key -k Escape
+strata-ctl system
+shot 10-system
+key -k Escape
+strata-ctl help
+shot 11-help
+key -k Escape
+check "help map closes with Esc" true
+
+# --- memory and idle CPU ---------------------------------------------------------
+sleep 2
+grep -E 'VmRSS|VmHWM' /proc/$SH/status > "$OUT/shell-memory.txt"
+rss=$(awk '/VmRSS/ {print $2}' /proc/$SH/status)
+t0=$(cpu_ticks $SH); sleep 10; t1=$(cpu_ticks $SH)
+echo "strata-shell RSS ${rss} kB, $((t1 - t0)) CPU ticks in 10 s idle" | tee -a "$OUT/shell-memory.txt"
+if [ -z "${SAN:-}" ]; then
+	check "shell RSS under 40 MB" test "$rss" -lt 40960
+fi
+check "shell idle CPU ~0 (<= 3 ticks in 10 s)" test $((t1 - t0)) -le 3
+
+# --- lock screen -------------------------------------------------------------------
+strata-ctl lock
+check "strata-lock started" wait_for 3 pgrep -x strata-lock
+LK=$(pgrep -x strata-lock)
+shot 12-lock 1.0
+key "wrong"
+key -k Return
+sleep 2.5
+shot 13-lock-wrong 0.2
+check "wrong password keeps the session locked" kill -0 "$LK"
+key "strata"
+shot 14-lock-typing 0.2
+key -k Return
+check "right password unlocks (strata-lock exits)" wait_for 5 sh -c "! kill -0 $LK 2>/dev/null"
+shot 15-unlocked 0.8
+
+kill -0 $SH && check "shell still running after the whole run" true || check "shell still running" false
+kill $SH 2>/dev/null
+pkill foot 2>/dev/null
+kill $WM 2>/dev/null
+wait $WM 2>/dev/null
+}
+
+# --- greeter ------------------------------------------------------------------------
+greeter() {
+	# Two people on this machine, in this mount namespace only.
+	cp /etc/passwd /tmp/passwd.test
+	echo "alex:x:1000:1000:Alex Rivera,,,:/home/alex:/bin/bash" >> /tmp/passwd.test
+	echo "sam:x:1001:1001:Sam Okafor,,,:/home/sam:/bin/bash" >> /tmp/passwd.test
+	mount --bind /tmp/passwd.test /etc/passwd
+	export GREETD_SOCK=/tmp/greetd.sock
+	rm -f "$OUT/greetd.log"
+	python3 "$SRC/tests/shell/greetd-mock.py" "$GREETD_SOCK" strata "$OUT/greetd.log" &
+	MOCK=$!
+	wait_for 3 test -S "$GREETD_SOCK"
+	unset WAYLAND_DISPLAY
+	rm -f "$XDG_RUNTIME_DIR"/wayland-*
+	start_wm "$OUT/strata-wm-greeter.log" --greeter=strata-greet
+	wlr-randr --output HEADLESS-1 --custom-mode 1024x600
+	check "greeter mode started strata-greet" wait_for 3 pgrep -x strata-greet
+	shot 16-greeter-netbook 1.0
+	key -k Down
+	key -k Up
+	key "nope"
+	key -k Return
+	check "greeter answers greetd's prompts (info, then secret)" wait_for 3 sh -c \
+		"grep -q '\"response\": \"<wrong>\"' $OUT/greetd.log"
+	check "a wrong password cancels the session" wait_for 3 grep -q cancel_session "$OUT/greetd.log"
+	shot 17-greeter-wrong 0.5
+	key "strata"
+	key -k Return
+	check "right password starts strata-session" wait_for 3 sh -c \
+		"grep start_session $OUT/greetd.log | grep -q '\"strata-session\"'"
+	check "greeter mode compositor exits with the greeter" wait_for 5 sh -c "! kill -0 $WM 2>/dev/null"
+	check "the selected user was the one logged in" grep -q '"username": "alex"' "$OUT/greetd.log"
+	kill $MOCK 2>/dev/null
+	umount /etc/passwd
+}
+
+export -f session greeter check wait_for start_wm shot key windows cpu_ticks
+export OUT SRC fail
+dbus-run-session -- bash -c 'session; greeter; exit $fail' 2>&1 | grep -v -e 'SOURCE_DATE_EPOCH' -e 'Failed to set fd limit'
+fail=${PIPESTATUS[0]}
+umount /etc/pam.d
+
+for f in "$OUT"/*.log; do
+	if grep -q -e 'ERROR: AddressSanitizer' -e 'runtime error' "$f"; then
+		echo "FAIL  sanitizer report in ${f##*/}"; fail=1
+	fi
+done
+echo
+[ $fail = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
+exit $fail

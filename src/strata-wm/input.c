@@ -179,15 +179,26 @@ static void keyboard_key(struct wl_listener *l, void *data)
 	}
 }
 
+/* The seat always reports a keyboard. Keyboards come and go (USB, on-screen
+ * and virtual keyboards); if the capability followed them, every client
+ * would drop and re-create its wl_keyboard each time, and keys typed in that
+ * gap would be lost. */
+static void update_capabilities(struct server *s)
+{
+	wlr_seat_set_capabilities(s->seat, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+}
+
 static void keyboard_destroy(struct wl_listener *l, void *data)
 {
 	(void)data;
 	struct keyboard *k = wl_container_of(l, k, destroy);
+	struct server *s = k->server;
 	wl_list_remove(&k->modifiers.link);
 	wl_list_remove(&k->key.link);
 	wl_list_remove(&k->destroy.link);
 	wl_list_remove(&k->link);
 	free(k);
+	update_capabilities(s);
 }
 
 static void add_keyboard(struct server *s, struct wlr_keyboard *wkb)
@@ -204,6 +215,7 @@ static void add_keyboard(struct server *s, struct wlr_keyboard *wkb)
 	wl_signal_add(&wkb->base.events.destroy, &k->destroy);
 	wlr_seat_set_keyboard(s->seat, wkb);
 	wl_list_insert(&s->keyboards, &k->link);
+	update_capabilities(s);
 }
 
 /* ---------------------------------------------------------------- pointer */
@@ -243,10 +255,7 @@ static void new_input(struct wl_listener *l, void *data)
 	default:
 		break;
 	}
-	uint32_t caps = WL_SEAT_CAPABILITY_POINTER;
-	if (!wl_list_empty(&s->keyboards))
-		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
-	wlr_seat_set_capabilities(s->seat, caps);
+	update_capabilities(s);
 }
 
 static void new_virtual_keyboard(struct wl_listener *l, void *data)

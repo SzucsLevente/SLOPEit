@@ -18,6 +18,8 @@ libfcft-dev
 libfontconfig-dev
 libxcb1-dev
 libxcb-icccm4-dev
+libglib2.0-dev
+libpam0g-dev
 # --- headless tests of the compositor (tests/compositor/)
 foot
 grim
@@ -26,5 +28,14 @@ x11-apps
 wayland-utils
 wlr-randr
 swaylock
+wtype                       # types into the focused surface (virtual keyboard)
+libnotify-bin               # notify-send
+dbus-daemon
+dbus-bin                    # dbus-run-session
+slurp
 fonts-jetbrains-mono
 fonts-dejavu-core
+wl-clipboard                # wl-copy/wl-paste for the shell
+procps                      # pgrep in tests
+gdb                         # backtraces in tests
+mount                       # bind mounts in tests

@@ -2,7 +2,7 @@ wlroots = dependency('wlroots-0.18')
 have_xwayland = wlroots.get_variable(pkgconfig : 'have_xwayland', default_value : 'false') == 'true' \
   and not get_option('xwayland').disabled()
 deps = [
-  libstrata_dep, wlroots,
+  libstrata_dep, libstrata_draw_dep, wlroots,
   dependency('wayland-server'), dependency('xkbcommon'), dependency('pixman-1'),
   dependency('fcft'), dependency('libinput'), dependency('libdrm'),
   cc.find_library('m'),

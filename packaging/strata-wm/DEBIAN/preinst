@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+# 0.4: the text-login autostart was replaced by the greetd login screen.
+dpkg-maintscript-helper rm_conffile /etc/profile.d/zz-strata-autostart.sh 0.4~ -- "$@"
+exit 0
