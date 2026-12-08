@@ -28,6 +28,7 @@ console-setup
 keyboard-configuration
 kbd
 sudo
+procps                      # ps, free, top, sysctl
 nano
 less
 bash-completion

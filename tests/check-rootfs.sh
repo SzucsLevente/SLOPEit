@@ -37,7 +37,7 @@ echo "   $bad converted symlinks"
 
 echo "2/3 dpkg --verify"
 # Excluded paths (documentation) and config files edited by the build are expected.
-out=$(chroot "$ROOT" dpkg --verify 2>&1 | grep -vE ' c /etc/' || true)
+out=$(chroot "$ROOT" dpkg --verify 2>&1 | grep -vE ' c /etc/|^missing +/usr/share/(doc|info|lintian)(/|$)' || true)
 if [ -n "$out" ]; then
 	printf '%s\n' "$out" | sed 's/^/   /' | head -n 20
 	echo "   $(printf '%s\n' "$out" | wc -l) problems"

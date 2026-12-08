@@ -66,7 +66,10 @@ in_root update-initramfs -u -k all >/dev/null
 
 echo "I: STRATA customize: clean-up for a reproducible, private image"
 in_root apt-get clean
-rm -rf "$ROOT"/var/lib/apt/lists/* "$ROOT"/var/cache/apt/*.bin
+# Package indexes are large and dated; apt fetches fresh ones. Keep lists/partial,
+# which belongs to the apt package.
+find "$ROOT/var/lib/apt/lists" -mindepth 1 -maxdepth 1 ! -name partial ! -name lock -exec rm -rf {} +
+rm -f "$ROOT"/var/cache/apt/*.bin
 rm -rf "$ROOT"/tmp/* "$ROOT"/var/tmp/*
 find "$ROOT/var/log" -type f -delete
 rm -f "$ROOT"/var/cache/ldconfig/aux-cache "$ROOT"/var/lib/dbus/machine-id
@@ -78,3 +81,12 @@ rm -f "$ROOT"/var/lib/systemd/random-seed "$ROOT"/var/lib/systemd/credential.sec
 : > "$ROOT/etc/machine-id"
 # The live image has no learned prefetch list; installed systems learn on first boot.
 rm -f "$ROOT/var/lib/strata-prefetch/boot.list"
+
+# Mark /etc and /var as up to date with /usr. Without these stamps systemd treats
+# every live boot as the first boot after an update (ConditionNeedsUpdate=) and
+# re-runs ldconfig, hwdb and journal-catalog updates: seconds of disk I/O.
+usr_ns=$(stat -c '%Y %y' "$ROOT/usr" | awk '{ split($3, t, "."); printf "%s%09d\n", $1, substr(t[2] "000000000", 1, 9) }')
+for d in etc var; do
+	printf 'TIMESTAMP_NSEC=%s\n' "$usr_ns" > "$ROOT/$d/.updated"
+	touch -r "$ROOT/usr" "$ROOT/$d/.updated"
+done

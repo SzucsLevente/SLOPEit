@@ -3,3 +3,7 @@
 /build/work/
 /build/cache/
 /tests/out/
+
+# Python bytecode
+__pycache__/
+*.pyc

@@ -132,7 +132,9 @@ BIOS/UEFI → GRUB (menu hidden, 1 s; Esc shows it)
 ```
 
 LZ4 initramfs: it is ~25 % larger than zstd but decompresses 3–4× faster, which is the better
-trade on a 2 GHz Core 2 reading at 60–80 MB/s. No Plymouth: it costs ~1 s and ~10 MB, and
+trade on a 2 GHz Core 2 reading at 60–80 MB/s. A STRATA initramfs hook drops GPU,
+network and media drivers and their firmware, which are not needed to mount root
+(live image: 113 MB → 56 MB; installed systems use `MODULES=dep`). No Plymouth: it costs ~1 s and ~10 MB, and
 the greeter appears soon enough that a splash adds nothing.
 
 ---
@@ -145,6 +147,8 @@ the greeter appears soon enough that a splash adds nothing.
   `compression-algorithm = zstd`, switched to `lz4` by `strata-probe` on single-core or Atom
   CPUs, where zstd's compression cost shows up as UI stalls.
 * Sysctl: `vm.swappiness=150` (zram is far cheaper than dropping page cache on an HDD),
+  `vm.watermark_boost_factor=0`; `vm.watermark_scale_factor` stays at the default
+  (the often recommended 125 cost 34 MB of available memory on 1 GB, measured),
   `vm.page-cluster=0` (no swap read-ahead on zram), `vm.vfs_cache_pressure=50` (keep
   dentries/inodes, because a re-read means a seek), `vm.dirty_writeback_centisecs=1500`,
   `vm.dirty_expire_centisecs=3000` (batch writes; TLP lengthens these on battery).
@@ -184,7 +188,13 @@ desktop freezes.
 
 ### 4.1 Kernel parameters (default)
 
-`quiet loglevel=3 zswap.enabled=0 rd.udev.log_level=3 vt.global_cursor_default=0`.
+`quiet loglevel=3 zswap.enabled=0 transparent_hugepage=never`.
+
+`transparent_hugepage=never` was added after measuring (Phase 2): with THP on, the
+kernel keeps a 44 MB minimum free reserve on a 1 GB machine to assemble 2 MB pages,
+and compacts memory in the background. Turning it off cut memory in use at a text
+login from 236 MiB to 143 MiB. `vt.global_cursor_default=0` follows in Phase 4,
+when the text console is no longer the user interface.
 
 CPU vulnerability mitigations stay **on** (see T5); Settings › Performance can turn them off
 with a warning.
@@ -401,6 +411,10 @@ Measured as `MemTotal − MemAvailable` 60 s after the shell's first frame (incl
 | **Design total** | **158** |
 | Headroom to the 250 MB budget | 92 |
 
+**Measured (Phase 2, text login of the live system, QEMU):** 102.8 MiB on 1 GB and
+124.2 MiB on 2 GB, for everything in the table except PipeWire, polkitd and the two
+STRATA desktop processes (together 67 MB in the design). See [BUILD.md](BUILD.md) §4.1.
+
 **On 1 GB:** same 160 MB, leaving ~800 MB plus zram (~1 GB virtual at ~2.5–3× compression).
 Realistic use: the desktop plus a light browser with 3–5 tabs, or office plus file manager.
 
@@ -446,7 +460,7 @@ Rules for every STRATA process:
 
 | Item | Budget |
 |---|---|
-| ISO (x86_64) | ≤ 1.3 GB |
+| ISO (x86_64) | ≤ 1.3 GB (Phase 2, base system: 540 MiB; firmware-free variant 292 MiB) |
 | Installed system (without Firefox ESR / Flatpak) | ≤ 4.5 GB |
 | Minimum disk for installation | 12 GB (recommended 20 GB+) |
 | Writes at idle | ~0 (journal in RAM, `noatime`, frecency flushed ≤ 1/min, no timers that write) |

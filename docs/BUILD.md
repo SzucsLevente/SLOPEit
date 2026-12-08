@@ -119,7 +119,50 @@ default. Without KVM, QEMU emulates every instruction (TCG), which makes
 wall-clock times 5–20× slower than real hardware. Boot *budgets* are checked on
 real hardware or with KVM in Phase 7.
 
-@RESULTS@
+### 4.1 Results (Phase 2, 2026-12-08)
+
+ISO `strata-0.2-amd64-standard.iso`, snapshot 20261201T000000Z, kernel
+6.12.118+deb13-amd64. QEMU 8.2 without KVM (TCG), `-cpu core2duo -smp 2`,
+i440FX, `-vga std`, e1000. Boot path: firmware → ISO GRUB → serial-console
+menu entry → live-boot → systemd → getty.
+
+| Test | Result |
+|---|---|
+| BIOS (SeaBIOS), 1024 MiB | GRUB menu 0.5 s · login prompt reached · **0 failed units** |
+| UEFI (OVMF), 2048 MiB | GRUB menu 3.3 s · login prompt reached · **0 failed units** |
+| Memory in use at the login, 1 GB (`MemTotal − MemAvailable`) | **102.8 MiB** (processes 19 MB, kernel slab 31 MB; 178 MB page cache is reclaimable) |
+| Memory in use at the login, 2 GB | **124.2 MiB** |
+| zram | active: 0.97 GiB (1 GB RAM) / 1.92 GiB (2 GB RAM), zstd, priority 100 |
+| Running services | connman, wpa_supplicant, dbus-broker, earlyoom, journald, logind, udevd, getty |
+| System bus | dbus-broker |
+| Journal | volatile, 8 MB cap |
+| I/O scheduler on the optical drive (rotational) | bfq |
+| Network | wired DHCP via ConnMan on e1000 |
+| `ldconfig` / hwdb / catalog updates at boot | skipped (image marked up to date) |
+| `tests/check-rootfs.sh` | 0 converted symlinks · `dpkg --verify` clean · no build leftovers |
+| ISO size | 540.5 MiB standard · 292.1 MiB free variant · build time 2 min 47 s |
+
+Timing under TCG (kernel ≈ 30–36 s, userspace ≈ 78–86 s) says nothing about
+real hardware: QEMU emulates every instruction. Half of the userspace time is
+`live-config` (creates the live user on every live boot; absent on installed
+systems). Real-hardware boot time is measured in Phase 7.
+
+Findings that changed the system during testing:
+
+| Finding | Change |
+|---|---|
+| The initramfs was 113 MB: GPU and network drivers plus 81 MB of firmware (64 MB for modern NVIDIA GPUs) | `zz-strata-slim` initramfs hook drops driver classes not needed to mount root → **56 MB** |
+| 236 MiB "in use" at a text login on 1 GB: Transparent Huge Pages made the kernel raise its minimum free reserve to 44 MB (watermarks min/low/high 44/57/69 MB) | `transparent_hugepage=never` on the kernel command line → reserve 3.8 MB, **143 MiB** |
+| `vm.watermark_scale_factor=125` (a common zram recommendation) cost another 34 MB of available memory on 1 GB | back to the kernel default → **103 MiB** |
+| systemd re-ran ldconfig/hwdb/catalog updates on every live boot | `/etc/.updated` and `/var/.updated` stamps written at build time |
+| `/var/lib/apt/lists/partial` was deleted by the clean-up | clean-up keeps it |
+| `ps`, `free`, `sysctl` missing in the minimal base | `procps` added |
+
+Non-free firmware is about half of the standard ISO (iwlwifi 111 MB, atheros
+94 MB, amd-graphics 89 MB, nvidia-graphics 63 MB installed). Most of it is for
+hardware newer than STRATA's targets, but it is kept: it costs only disk space,
+never RAM or boot time (firmware is loaded only for present devices), and it
+makes STRATA work on newer machines too. The ISO stays far below the 1.3 GB budget.
 
 ## 5. i686 (experimental)
 
@@ -147,9 +190,11 @@ These are known and deliberately left for later phases:
 
 | Item | Phase |
 |---|---|
-| i686 kernel and ISO: scripts written, not yet built or boot-tested here (a kernel build takes 1–3 h) | 7 |
+| i686 kernel and ISO: scripts written, not yet built or boot-tested (a kernel build takes 1–3 h) | 7 |
 | Reproducibility check (build twice, compare checksums, diffoscope) | 7 |
-| Boot-time budget on real hardware / KVM; `strata-prefetch` gain measured on an HDD | 7 |
+| Boot-time budget on real hardware / KVM; `strata-prefetch` gain measured on an HDD (in the live session it correctly does nothing) | 7 |
+| `vm.watermark_scale_factor`: measure reclaim latency under memory pressure before deciding whether a higher value is worth its memory | 7 |
+| `dpkg-db-backup.timer` (daily, small write to /var/backups) kept for recovery; revisit with the disk-write benchmark | 7 |
 | `/run/strata/boot-complete` is written at the text login; Phase 4 moves it to the shell's first frame | 4 |
 | Installer: removes live packages, sets `MODULES=dep`, writes `/etc/machine-id`, installs `grub-pc` or `grub-efi-amd64` | 5 |
 | Secure Boot: the ISO's GRUB is unsigned; machines with Secure Boot on must turn it off (target hardware predates it) | 7 (limitations) |
