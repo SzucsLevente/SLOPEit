@@ -319,6 +319,7 @@ void xwayland_init(struct server *s)
 	s->xwayland_new_surface.notify = new_x_surface;
 	wl_signal_add(&s->xwayland->events.new_surface, &s->xwayland_new_surface);
 	setenv("DISPLAY", s->xwayland->display_name, 1);
+	LOG(INFO, "Xwayland (started on first use) on DISPLAY=%s", s->xwayland->display_name);
 }
 
 #else

@@ -21,6 +21,7 @@ import os
 import re
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -46,7 +47,13 @@ PROBES = [
     ("meminfo", "cat /proc/meminfo"),
     ("free", "free -m"),
     ("zone_watermarks", "awk '/^Node/ {z=$4} /^ +(min|low|high) / {w[z\" \"$1]=$2} END {for (k in w) print k, w[k]*4 \" kB\"}' /proc/zoneinfo | sort"),
-    ("available_by_watermark_scale", "for f in 10 125; do sudo /usr/sbin/sysctl -q vm.watermark_scale_factor=$f; sleep 2; echo \"wsf=$f $(grep MemAvailable /proc/meminfo)\"; done"),
+    # Restores the original value: later probes must measure the real system.
+    ("available_by_watermark_scale", "orig=$(cat /proc/sys/vm/watermark_scale_factor); for f in 10 125; do "
+                                     "sudo /usr/sbin/sysctl -q vm.watermark_scale_factor=$f; sleep 2; "
+                                     "echo \"wsf=$f $(grep MemAvailable /proc/meminfo)\"; done; "
+                                     "sudo /usr/sbin/sysctl -q vm.watermark_scale_factor=$orig; echo restored=$orig"),
+    ("vm_reserve", "/usr/sbin/sysctl vm.min_free_kbytes vm.watermark_scale_factor vm.lowmem_reserve_ratio; "
+                   "awk '/^Node/ {z=$4} /managed|protection|^ +(min|low|high) / {print z, $0}' /proc/zoneinfo | head -n 30"),
     ("ram_filesystems", "df -k -t tmpfs -t ramfs -t devtmpfs --output=target,used | sort -k2 -n -r"),
     ("swap", "sudo /usr/sbin/swapon --show --bytes; cat /sys/block/zram0/comp_algorithm 2>/dev/null"),
     ("processes_rss_kb", "ps -eo rss=,comm= --sort=-rss | head -n 25"),
@@ -133,6 +140,59 @@ class Guest:
         self.log.close()
 
 
+DESKTOP_PROBES = [
+    ("desktop_socket", "for i in $(seq 240); do [ -S /run/user/1000/wayland-0 ] && break; sleep 1; done; "
+                       "ls -l /run/user/1000/wayland-0 && echo after ${i}s"),
+    ("desktop_spawn", "export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0; "
+                      "strata-ctl spawn terminal; sleep 15; strata-ctl state"),
+    ("desktop_log", "sudo journalctl -b -t strata-wm --no-pager -o cat | "
+                    "grep -E 'renderer|visual tier|output |key bindings|Xwayland|error' | head -n 12"),
+    ("desktop_meminfo", "cat /proc/meminfo"),
+    ("desktop_processes", "ps -eo rss=,comm= --sort=-rss | head -n 15"),
+    ("desktop_gpu", "cat /proc/fb 2>/dev/null; ls /sys/class/drm; sudo grep -E 'drm|bochs|simpledrm|efifb' /proc/iomem | head -n 6; "
+                    "dmesg 2>/dev/null | grep -iE 'simpledrm|efifb|bochs' | head -n 6"),
+    ("desktop_rss", "for p in strata-wm foot; do pid=$(pgrep -x $p | head -n 1); [ -n \"$pid\" ] && "
+                    "echo \"$p rss=$(awk '/^VmRSS/{print $2}' /proc/$pid/status)kB "
+                    "anon=$(sudo awk '/^Pss_Anon/{print $2}' /proc/$pid/smaps_rollup)kB\"; done"),
+]
+
+
+def ppm_to_png(ppm_path, png_path):
+    """Convert QEMU's binary PPM screendump to PNG with the standard library."""
+    import struct
+    import zlib
+    with open(ppm_path, "rb") as f:
+        data = f.read()
+    parts = data.split(maxsplit=4)
+    if parts[0] != b"P6":
+        raise ValueError("not a binary PPM")
+    w, h, pixels = int(parts[1]), int(parts[2]), parts[4]
+    raw = b"".join(b"\x00" + pixels[y * w * 3:(y + 1) * w * 3] for y in range(h))
+
+    def chunk(kind, body):
+        c = struct.pack(">I", len(body)) + kind + body
+        return c + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    with open(png_path, "wb") as f:
+        f.write(png)
+
+
+def monitor(tmp, command):
+    """Send one HMP command to the QEMU monitor socket."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(os.path.join(tmp, "monitor.sock"))
+    s.settimeout(10)
+    time.sleep(0.3)
+    try:
+        s.recv(4096)
+    except socket.timeout:
+        pass
+    s.sendall((command + "\n").encode())
+    time.sleep(2)
+    s.close()
+
+
 def qemu_command(args, tmp):
     binary = "qemu-system-i386" if args.arch == "i386" else "qemu-system-x86_64"
     if not shutil.which(binary):
@@ -149,7 +209,7 @@ def qemu_command(args, tmp):
            "-vga", "std",             # plain frame buffer: no 3D, no virgl
            "-display", "none",
            "-serial", "stdio",
-           "-monitor", "none",
+           "-monitor", f"unix:{os.path.join(tmp, 'monitor.sock')},server=on,wait=off",
            "-nic", "user,model=e1000",
            "-no-reboot"]
     if args.disk:
@@ -186,6 +246,8 @@ def main():
     ap.add_argument("--password", default="live")
     ap.add_argument("--report", default="tests/out", help="directory for the log and JSON report")
     ap.add_argument("--no-kvm", action="store_true", help="force software emulation even if KVM exists")
+    ap.add_argument("--desktop", action="store_true",
+                    help="also check the desktop session on tty1 and take a screenshot of the screen")
     ap.add_argument("-v", "--verbose", action="store_true", help="echo the serial console")
     args = ap.parse_args()
     args.cpu = args.cpu or ("n270" if args.arch == "i386" else "core2duo")
@@ -227,6 +289,22 @@ def main():
             if "MemTotal" in mem and "MemAvailable" in mem:
                 report["used_mib"] = round((int(mem["MemTotal"]) - int(mem["MemAvailable"])) / 1024, 1)
             report["failed_units"] = [l.split()[0] for l in results["failed_units"].splitlines() if l.strip()]
+            if args.desktop:
+                for key, command in DESKTOP_PROBES:
+                    results[key] = g.run(command, timeout=600)
+                ppm = os.path.join(tmp, "screen.ppm")
+                shot = os.path.abspath(os.path.join(args.report, name + ".desktop.png"))
+                monitor(tmp, f"screendump {ppm}")  # PNG output is not built into every QEMU
+                if os.path.exists(ppm):
+                    ppm_to_png(ppm, shot)
+                report["desktop_screenshot"] = shot if os.path.exists(shot) else None
+                report["desktop_ok"] = "wayland-0" in results["desktop_socket"] and "foot" in results["desktop_spawn"]
+                dm = dict(re.findall(r"^(\w+):\s+(\d+) kB", results["desktop_meminfo"], re.M))
+                if "MemTotal" in dm and "MemAvailable" in dm:
+                    report["desktop_used_mib"] = round((int(dm["MemTotal"]) - int(dm["MemAvailable"])) / 1024, 1)
+                print(f"  desktop: {'running' if report['desktop_ok'] else 'NOT running'}, "
+                      f"memory in use with compositor + terminal: {report.get('desktop_used_mib')} MiB")
+                print(f"  {results['desktop_rss']}")
             report["ok"] = True
             print(f"  memory in use (MemTotal - MemAvailable): {report.get('used_mib')} MiB")
             print(f"  systemd-analyze: {results['systemd_analyze'].splitlines()[0] if results['systemd_analyze'] else '?'}")
@@ -243,6 +321,8 @@ def main():
     with open(out, "w") as f:
         json.dump(report, f, indent=2)
     print(f"report: {out}\nserial log: {log_path}")
+    if args.desktop and not report.get("desktop_ok"):
+        return 1
     return 0 if report["ok"] else 1
 
 

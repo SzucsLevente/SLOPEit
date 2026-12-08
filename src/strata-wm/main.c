@@ -25,6 +25,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_xcursor_manager.h>
 
 #include "server.h"
 
@@ -234,7 +235,53 @@ void server_reload(struct server *s)
 	input_apply_keyboard_config(s);
 	tier_init(s);
 	arrange_all(s);
+	theme_apply(s);
 	ipc_state_changed(s);
+}
+
+/* --------------------------------------------------------------- shutdown */
+
+static void unlisten(struct wl_listener *l)
+{
+	if (l->link.next) /* registered (structs are zeroed, so unused ones are NULL) */
+		wl_list_remove(&l->link);
+	l->link.next = l->link.prev = NULL;
+}
+
+/* wlroots 0.18 asserts that no listener is left on a signal when its object is
+ * destroyed, so tear down in dependency order with every listener removed. */
+static void server_finish(struct server *s)
+{
+	wl_display_destroy_clients(s->display);
+	struct wl_listener *ls[] = {
+		&s->new_output, &s->new_input, &s->new_xdg_toplevel, &s->new_xdg_popup,
+		&s->new_layer_surface, &s->new_xdg_decoration, &s->request_cursor,
+		&s->request_set_selection, &s->request_set_primary_selection, &s->request_start_drag,
+		&s->start_drag, &s->cursor_motion, &s->cursor_motion_absolute, &s->cursor_button,
+		&s->cursor_axis, &s->cursor_frame, &s->output_layout_change, &s->output_manager_apply,
+		&s->output_manager_test, &s->new_lock, &s->xwayland_ready, &s->xwayland_new_surface,
+		&s->activation_request, &s->new_idle_inhibitor, &s->cursor_shape_request, &s->gamma_set,
+		&s->new_virtual_keyboard,
+	};
+	for (size_t i = 0; i < sizeof ls / sizeof ls[0]; i++)
+		unlisten(ls[i]);
+#if HAVE_XWAYLAND
+	if (s->xwayland)
+		wlr_xwayland_destroy(s->xwayland);
+#endif
+	/* The backend first: destroying outputs and input devices runs our
+	 * handlers, which still use the scene graph and the cursor. */
+	wlr_backend_destroy(s->backend);
+	wlr_scene_node_destroy(&s->scene->tree.node);
+	wlr_xcursor_manager_destroy(s->xcursor);
+	wlr_cursor_destroy(s->cursor);
+	wlr_allocator_destroy(s->allocator);
+	wlr_renderer_destroy(s->renderer);
+	wl_display_destroy(s->display);
+	bindings_free(s);
+	draw_finish();
+	strata_theme_finish(&s->theme);
+	strata_config_finish(&s->config);
 }
 
 /* ------------------------------------------------------------------- main */
@@ -367,7 +414,8 @@ int main(int argc, char **argv)
 		LOG(ERROR, "cannot start the backend");
 		return 1;
 	}
-	tier_init(&s);
+	if (!s.tier_reason[0]) /* not already probed when the first output appeared */
+		tier_init(&s);
 	LOG(INFO, "strata-wm %s on WAYLAND_DISPLAY=%s, theme %s/%s, tier %d (%s)", STRATA_VERSION,
 	    s.socket, s.theme.id, s.theme.accent_name, s.tier, s.tier_reason);
 
@@ -392,17 +440,6 @@ int main(int argc, char **argv)
 
 	for (int i = 0; sig[i]; i++)
 		wl_event_source_remove(sig[i]);
-	wl_display_destroy_clients(s.display);
-#if HAVE_XWAYLAND
-	if (s.xwayland)
-		wlr_xwayland_destroy(s.xwayland);
-#endif
-	wlr_backend_destroy(s.backend);
-	wl_display_destroy(s.display);
-	wlr_scene_node_destroy(&s.scene->tree.node);
-	bindings_free(&s);
-	draw_finish();
-	strata_theme_finish(&s.theme);
-	strata_config_finish(&s.config);
+	server_finish(&s);
 	return 0;
 }

@@ -14,6 +14,7 @@ interface called **Cross-Section**.
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | base system (Debian 13), Wayland/wlroots stack, RAM/boot/CPU/disk budgets, build strategy, licensing, trade-offs |
 | [docs/BUILD.md](docs/BUILD.md) | how to build the ISO and test it in QEMU; Phase 2 measurements |
+| [docs/DESKTOP.md](docs/DESKTOP.md) | compositor (`strata-wm`), `strata-ctl`, configuration, theme engine; Phase 3 measurements |
 | [docs/DESIGN.md](docs/DESIGN.md) | Cross-Section concept, ASCII mockups, motion, colour/type tokens, low-end mode, accessibility, all keyboard shortcuts |
 
 ## Performance budgets
@@ -32,7 +33,7 @@ sudo build/build-iso.sh
 ```
 
 ```bash
-tests/qemu/boot-test.py build/out/strata-0.2-amd64-standard.iso --mem 1024
+tests/qemu/boot-test.py build/out/strata-0.3-amd64-standard.iso --mem 1024 --desktop
 ```
 
 Details, host requirements and options: [docs/BUILD.md](docs/BUILD.md).
@@ -43,8 +44,8 @@ Details, host requirements and options: [docs/BUILD.md](docs/BUILD.md).
 |---|---|---|
 | 1 | Architecture, design concept, mockups, shortcuts | **done** |
 | 2 | Base system: ISO build scripts, package lists, tuning, boots to TTY in a VM | **done** |
-| 3 | Compositor (`strata-wm`) + theme engine | next |
-| 4 | Shell: Spine, strata, command lens, notifications, lock screen | — |
+| 3 | Compositor (`strata-wm`) + theme engine | **done** |
+| 4 | Shell: Spine, strata, command lens, notifications, lock screen | next |
 | 5 | Settings app + installer | — |
 | 6 | App selection, third-party theming, low-end mode | — |
 | 7 | QEMU tests (1 GB / 2 GB, no GPU), benchmark script, known limitations | — |

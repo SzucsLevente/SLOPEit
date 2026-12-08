@@ -24,5 +24,7 @@ grim
 xwayland
 x11-apps
 wayland-utils
+wlr-randr
+swaylock
 fonts-jetbrains-mono
 fonts-dejavu-core

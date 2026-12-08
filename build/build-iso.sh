@@ -92,7 +92,7 @@ log "STRATA $STRATA_VERSION | $ARCH | $VARIANT | snapshot: ${SNAPSHOT:-none (liv
 
 # ---------------------------------------------------------------------------
 log "1/6 STRATA packages"
-"$STRATA_ROOT/packaging/build-debs.sh" --arch "$ARCH"
+"$STRATA_ROOT/packaging/build-debs.sh" --arch "$ARCH" --keyring "$KEYRING"
 if [ -n "$KERNEL_DIR" ]; then
 	cp "$KERNEL_DIR"/*.deb "$REPO/"
 	(cd "$REPO" && apt-ftparchive packages . > Packages && xz -9kf Packages &&
@@ -102,7 +102,7 @@ fi
 # ---------------------------------------------------------------------------
 log "2/6 package selection"
 lists=("$STRATA_ROOT/build/packages/base.list" "$STRATA_ROOT/build/packages/live.list"
-       "$STRATA_ROOT/build/packages/firmware-free.list")
+       "$STRATA_ROOT/build/packages/firmware-free.list" "$STRATA_ROOT/build/packages/desktop.list")
 [ "$VARIANT" = standard ] && lists+=("$STRATA_ROOT/build/packages/firmware-nonfree.list")
 packages=$(for l in "${lists[@]}"; do read_list "$l" "$ARCH"; done | sort -u | paste -sd, -)
 log "$(tr ',' '\n' <<< "$packages" | wc -l) packages requested"

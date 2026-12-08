@@ -19,6 +19,7 @@ otherwise.
 | Kernel | Debian stock `linux-image-amd64` (6.12 LTS) | widest driver/firmware coverage; no custom-kernel maintenance on x86_64 |
 | Display | **Wayland, own wlroots 0.18 compositor in C**, pixman renderer by default, GLES2 where proven safe | the layered UI needs a compositor anyway; wlroots + damage tracking costs less than Xorg + picom |
 | Shell | **C11 + pixman + fcft** (font rendering) + GLib main loop, one process | no toolkit startup, ~14 MB, software rendering native |
+| Build environment | **Debian 13 builder chroot** (`build/builder/`) for all compiled code | links against exactly the libraries the image ships, whatever the host |
 | STRATA apps (settings, installer, software) | **C + GTK 3** | GTK 3 renders with cairo (CPU), is accessible, themable and already resident for third-party apps |
 | Login | **greetd** + `strata-greet` | 1 MB daemon; the greeter reuses the compositor and lock-screen UI |
 | Network | **ConnMan + wpa_supplicant** | ~9 MB vs ~20 MB for NetworkManager; wpa_supplicant has the widest old-driver compatibility |
@@ -415,6 +416,11 @@ Measured as `MemTotal − MemAvailable` 60 s after the shell's first frame (incl
 124.2 MiB on 2 GB, for everything in the table except PipeWire, polkitd and the two
 STRATA desktop processes (together 67 MB in the design). See [BUILD.md](BUILD.md) §4.1.
 
+**Measured (Phase 3, compositor + one terminal, QEMU, software rendering):** 121.9 MiB on
+1 GB and 145.4 MiB on 2 GB; `strata-wm`'s own memory is 2.8 MiB (budget 24 MB, which also
+covers scan-out buffers). The same test confirmed the cost of the often recommended
+`vm.watermark_scale_factor=125`: 35 MB of available memory on 1 GB and 70 MB on 2 GB.
+
 **On 1 GB:** same 160 MB, leaving ~800 MB plus zram (~1 GB virtual at ~2.5–3× compression).
 Realistic use: the desktop plus a light browser with 3–5 tabs, or office plus file manager.
 
@@ -498,9 +504,9 @@ docs/ARCHITECTURE.md, docs/DESIGN.md            Phase 1
 build/                                          Phase 2: build-iso.sh, packages/, overlay/, hooks/, grub/
 src/strata-prefetch/                            Phase 2
 src/protocols/strata-shell-v1.xml               Phase 3
-src/strata-wm/                                  Phase 3
-src/strata-probe/                               Phase 3
-theme/ (tokens + strata-themegen)               Phase 3 (engine), Phase 6 (third-party outputs)
+src/strata-wm/, src/strata-ctl/, src/libstrata/  Phase 3 (the probe is built in: strata-wm --probe)
+src/strata-themegen/, theme/, data/, assets/    Phase 3 (engine + first outputs), Phase 6 (full third-party themes)
+build/builder/                                  Phase 3: Debian 13 build chroot
 src/strata-shell/, src/strata-lock/, src/strata-greet/        Phase 4
 src/strata-settings/, src/strata-install/                     Phase 5
 src/strata-software/, build/packages/apps.list                Phase 6
@@ -521,7 +527,9 @@ packaging/debian/<component>/                   with each component
 | GTK 3, GLib, ATK, Qt 6 | LGPL | yes |
 | PipeWire / WirePlumber | MIT | yes |
 | ConnMan, BlueZ, CUPS | GPL-2.0 / Apache-2.0 (CUPS) | yes |
-| Lexend, JetBrains Mono | SIL OFL 1.1 | yes (bundled unmodified) |
+| Lexend | SIL OFL 1.1 | yes; not packaged by Debian, so bundled unmodified in `assets/fonts/lexend/` with its licence, upstream commit and SHA-256 (package `strata-fonts`) |
+| JetBrains Mono | SIL OFL 1.1 | yes (Debian `fonts-jetbrains-mono`) |
+| `wlr-layer-shell-unstable-v1.xml` | MIT-style | yes; copied unmodified from Debian's wlroots 0.18.2 source (wlroots does not install it) |
 | Firefox ESR | MPL-2.0 + Mozilla trademark policy | yes, as Debian's unmodified binary; we add only an enterprise `policies.json`, which Mozilla supports for deployments |
 | **STRATA's own code** | proposed **GPL-3.0-or-later**; artwork and docs **CC BY-SA 4.0** | your decision; a LICENSE file is added in Phase 2 |
 

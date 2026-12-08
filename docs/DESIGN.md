@@ -474,7 +474,8 @@ screen locked and black, and restarts it.
   Focus stratum) or PAIR (the top two side by side, adjustable ratio).
 * **Floating** is for: dialogs (always centred on their parent), windows with a fixed size hint,
   and windows the user toggles with Super+Down. Floating windows stay above the tiled layer of
-  their level.
+  their level. A window floated out of the tiled layout becomes a card of 60 % × 70 % of the
+  Focus stratum, centred, so it visibly floats instead of covering everything.
 * **Fullscreen** hides the Spine. Pressing Super brings the lens up over it.
 * **Focus never jumps between levels by itself.** A window that wants attention on another level
   makes that level's gauge row pulse once in amber and stay amber.

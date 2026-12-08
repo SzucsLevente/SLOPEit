@@ -26,6 +26,10 @@ menuentry "@TITLE@ - Live, safe graphics (no mode setting)" --id safe --hotkey=g
 	linux /live/vmlinuz @CMDLINE@ nomodeset strata.renderer=pixman
 	initrd /live/initrd.img
 }
+menuentry "@TITLE@ - Live, text console only" --id text --hotkey=t {
+	linux /live/vmlinuz @CMDLINE@ strata.text
+	initrd /live/initrd.img
+}
 @LEGACY_ENTRY@
 menuentry "@TITLE@ - Live, serial console (testing)" --id serial --hotkey=s {
 	linux /live/vmlinuz @CMDLINE_VERBOSE@ console=tty0 console=ttyS0,115200n8

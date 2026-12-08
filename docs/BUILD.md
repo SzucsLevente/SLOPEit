@@ -25,11 +25,16 @@ ISO tools' versions are part of the result.
 sudo build/build-iso.sh
 ```
 
+Since Phase 3, all compiled STRATA code is built inside a Debian 13 chroot
+(`build/builder/builder.sh`, created automatically on the first build, about
+350 MB under `build/cache/`), so it links against exactly the libraries the
+image ships, whatever the build host is.
+
 Result in `build/out/`:
 
 | File | Contents |
 |---|---|
-| `strata-0.2-amd64-standard.iso` | hybrid ISO: DVD and USB stick, BIOS and UEFI (64- and 32-bit UEFI) |
+| `strata-0.3-amd64-standard.iso` | hybrid ISO: DVD and USB stick, BIOS and UEFI (64- and 32-bit UEFI) |
 | `….iso.sha256` | checksum |
 | `….packages` | every installed package and version |
 | `….buildinfo` | snapshot, `SOURCE_DATE_EPOCH`, kernel, tool versions, sizes |
@@ -47,8 +52,10 @@ Options (`build/build-iso.sh --help`):
 
 How the build works:
 
-1. `packaging/build-debs.sh` builds `strata-base` (all system tuning) and
-   `strata-prefetch` into a local apt repository.
+1. `packaging/build-debs.sh` compiles STRATA in the Debian 13 builder and
+   packages `strata-base` (system tuning), `strata-prefetch`, `strata-wm`,
+   `strata-theme` and `strata-fonts` into a local apt repository
+   (library dependencies from `dpkg-shlibdeps`).
 2. `mmdebstrap` creates a minimal Debian 13 root filesystem from the package
    lists in `build/packages/`, with recommends off and documentation excluded
    (copyright files kept). Debian is verified against the archive keyring.
@@ -95,17 +102,17 @@ serial port, with a plain `-vga std` frame buffer. It logs in and records
 state into `tests/out/*.json`:
 
 ```bash
-tests/qemu/boot-test.py build/out/strata-0.2-amd64-standard.iso --mem 1024
+tests/qemu/boot-test.py build/out/strata-0.3-amd64-standard.iso --mem 1024
 ```
 
 ```bash
-tests/qemu/boot-test.py build/out/strata-0.2-amd64-standard.iso --mem 2048 --firmware uefi
+tests/qemu/boot-test.py build/out/strata-0.3-amd64-standard.iso --mem 2048 --firmware uefi
 ```
 
 Interactive (opens a window; `--vnc` for headless hosts):
 
 ```bash
-tests/qemu/run.sh build/out/strata-0.2-amd64-standard.iso --mem 1024
+tests/qemu/run.sh build/out/strata-0.3-amd64-standard.iso --mem 1024
 ```
 
 Root filesystem integrity (after a `--keep-work` build):

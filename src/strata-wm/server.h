@@ -67,6 +67,7 @@ struct output {
 	struct wlr_box full;              /* layout coordinates */
 	struct wlr_box usable;            /* minus layer-shell exclusive zones */
 	struct wlr_scene_tree *layers[4]; /* background, bottom, top, overlay */
+	struct wlr_scene_rect *ground;    /* the screen's ground colour ("void") */
 	struct wlr_scene_rect *lock_cover;/* shown while locked, under lock surfaces */
 	struct wlr_scene_rect *dim;       /* under the lens */
 	int level;                        /* index into server.levels shown here */
@@ -289,6 +290,7 @@ struct output *output_focused(struct server *s);
 struct output *output_showing_level(struct server *s, int level);
 void output_arrange_layers(struct output *o);
 void outputs_schedule_frame(struct server *s);
+void theme_apply(struct server *s);
 void outputs_update_manager(struct server *s);
 int output_auto_scale_x100(struct server *s, struct wlr_output *wlr);
 

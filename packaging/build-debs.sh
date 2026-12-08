@@ -3,9 +3,12 @@
 # Build STRATA's own packages and index them as a local apt repository that
 # build-iso.sh adds to the image build.
 #
-#   packaging/build-debs.sh [--arch amd64|i386] [--repo DIR]
+#   sudo packaging/build-debs.sh [--arch amd64|i386] [--keyring FILE]
 #
-# Output: DIR/*.deb, DIR/Packages(.xz), DIR/Release
+# Compiled code is built inside the Debian 13 builder chroot
+# (build/builder/builder.sh), so it links against exactly the libraries the
+# image ships; dpkg-shlibdeps computes the library dependencies.
+# Output: build/out/repo-ARCH/*.deb, Packages(.xz), Release
 set -euo pipefail
 
 # shellcheck source=build/lib/common.sh
@@ -13,33 +16,60 @@ set -euo pipefail
 load_conf
 init_epoch
 
-REPO="$STRATA_ROOT/$OUT_DIR/repo-$ARCH"
+KEYRING=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--arch) ARCH=$2; shift 2 ;;
-		--repo) REPO=$2; shift 2 ;;
-		-h|--help) sed -n '3,9p' "$0"; exit 0 ;;
+		--keyring) KEYRING=$(realpath "$2"); shift 2 ;;
+		-h|--help) sed -n '3,12p' "$0"; exit 0 ;;
 		*) die "unknown option: $1" ;;
 	esac
 done
 case "$ARCH" in amd64|i386) ;; *) die "unsupported architecture: $ARCH" ;; esac
-REPO="$STRATA_ROOT/$OUT_DIR/repo-$ARCH"
+REPO=$STRATA_ROOT/$OUT_DIR/repo-$ARCH
+STAGE=$STRATA_ROOT/build/work/stage-$ARCH
+SHL=$STRATA_ROOT/build/work/shlibs-$ARCH
 
 need_cmd dpkg-deb dpkg
 need_cmd apt-ftparchive apt-utils
-need_cmd meson
-need_cmd ninja ninja-build
 need_cmd xz xz-utils
+
+BUILDER=$STRATA_ROOT/build/builder/builder.sh
+builder() { "$BUILDER" --arch "$ARCH" "$@"; }
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/strata-debs.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 rm -rf "$REPO"
 mkdir -p "$REPO"
 
-# subst FILE: fill in @NAME@, @VERSION@, @CODENAME@, @ARCH@ in place
+# --- compile everything once, in the builder ---------------------------------
+if [ -n "$KEYRING" ]; then builder --keyring "$KEYRING" create; else builder create; fi
+log "compiling STRATA components ($ARCH, Debian $SUITE builder)"
+# shellcheck disable=SC2016  # expanded inside the builder
+builder run sh -c '
+	set -e
+	B=/src/build/work/meson-pkg-$1; S=/src/build/work/stage-$1
+	rm -rf "$B" "$S"
+	meson setup "$B" /src --prefix=/usr --sysconfdir=/etc --buildtype=release -Dstrip=true >/dev/null
+	ninja -C "$B" >/dev/null
+	DESTDIR="$S" meson install -C "$B" --quiet
+' strata-compile "$ARCH"
+
+# shlibs ARCH-INDEPENDENT-PATHS...: "shlibs:Depends" for staged binaries
+shlibs() {
+	rm -rf "$SHL" && mkdir -p "$SHL/debian"
+	printf 'Source: strata\n\nPackage: strata\nArchitecture: any\n' > "$SHL/debian/control"
+	local args=() f
+	for f in "$@"; do args+=("-e/src/build/work/stage-$ARCH$f"); done
+	# shellcheck disable=SC2016
+	builder run sh -c 'cd "$1" && shift && dpkg-shlibdeps -O "$@" 2>/dev/null' shlibs \
+		"/src/build/work/shlibs-$ARCH" "${args[@]}" | sed -n 's/^shlibs:Depends=//p'
+}
+
+# subst ARCH SHLIBS FILE: fill in @NAME@, @VERSION@, @CODENAME@, @ARCH@, @SHLIBS@
 subst() {
 	sed -i -e "s|@NAME@|$STRATA_NAME|g" -e "s|@VERSION@|$STRATA_VERSION|g" \
-	       -e "s|@CODENAME@|$STRATA_CODENAME|g" -e "s|@ARCH@|$1|g" "$2"
+	       -e "s|@CODENAME@|$STRATA_CODENAME|g" -e "s|@ARCH@|$1|g" -e "s|@SHLIBS@|$2|g" "$3"
 }
 
 write_copyright() { # STAGE PACKAGE
@@ -62,12 +92,22 @@ write_copyright() { # STAGE PACKAGE
 	EOF
 }
 
-# finish_deb STAGE PACKAGE ARCH: control files, md5sums, fixed mtimes, build.
+# take DEST PATH...: copy staged paths into a package tree
+take() {
+	local dest=$1 p; shift
+	for p in "$@"; do
+		[ -e "$STAGE$p" ] || die "missing in the staged install: $p"
+		mkdir -p "$dest$(dirname "$p")"
+		cp -a "$STAGE$p" "$dest$p"
+	done
+}
+
+# finish_deb STAGE PACKAGE ARCH SHLIBS: control files, md5sums, fixed mtimes, build.
 finish_deb() {
-	local stage=$1 pkg=$2 arch=$3 src=$STRATA_ROOT/packaging/$2/DEBIAN f
+	local stage=$1 pkg=$2 arch=$3 deps=$4 src=$STRATA_ROOT/packaging/$2/DEBIAN f
 	install -d -m 0755 "$stage/DEBIAN"
 	cp "$src/control.in" "$stage/DEBIAN/control"
-	subst "$arch" "$stage/DEBIAN/control"
+	subst "$arch" "$deps" "$stage/DEBIAN/control"
 	for f in preinst postinst prerm postrm conffiles; do
 		[ -e "$src/$f" ] && install -m "$([ "$f" = conffiles ] && echo 0644 || echo 0755)" "$src/$f" "$stage/DEBIAN/$f"
 	done
@@ -80,32 +120,59 @@ finish_deb() {
 	log "built ${pkg}_${STRATA_VERSION}_${arch}.deb"
 }
 
-# --- strata-base (architecture independent) ---------------------------------
-stage=$WORK/strata-base
-cp -a "$STRATA_ROOT/packaging/strata-base/root" "$stage"
-subst all "$stage/usr/lib/os-release"
-write_copyright "$stage" strata-base
-finish_deb "$stage" strata-base all
+# --- strata-base (architecture independent, no compiled code) ------------------
+p=$WORK/strata-base
+cp -a "$STRATA_ROOT/packaging/strata-base/root" "$p"
+subst all "" "$p/usr/lib/os-release"
+write_copyright "$p" strata-base
+finish_deb "$p" strata-base all ""
 
-# --- strata-prefetch (C) -----------------------------------------------------
-stage=$WORK/strata-prefetch
-cc_flags=()
-if [ "$ARCH" = i386 ] && [ "$(dpkg --print-architecture)" != i386 ]; then
-	# Needs gcc-multilib (or a native i386 build chroot).
-	cc_flags=(-m32)
-	echo 'int main(void){return 0;}' > "$WORK/t.c"
-	cc -m32 "$WORK/t.c" -o "$WORK/t" 2>/dev/null || die "i386 build needs gcc-multilib on this host"
-fi
-CC="cc ${cc_flags[*]}" meson setup "$WORK/build-prefetch" "$STRATA_ROOT/src/strata-prefetch" \
-	--prefix=/usr --sysconfdir=/etc --buildtype=release -Dstrip=true >/dev/null
-ninja -C "$WORK/build-prefetch" >/dev/null
-DESTDIR="$stage" meson install -C "$WORK/build-prefetch" --no-rebuild --quiet
-gzip -9n "$stage/usr/share/man/man8/strata-prefetch.8"
-install -d -m 0700 "$stage/var/lib/strata-prefetch"
-write_copyright "$stage" strata-prefetch
-finish_deb "$stage" strata-prefetch "$ARCH"
+# --- strata-prefetch -------------------------------------------------------------
+p=$WORK/strata-prefetch
+take "$p" /usr/lib/strata/strata-prefetch /usr/lib/systemd/system/strata-prefetch.service \
+	/etc/apt/apt.conf.d/80strata-prefetch /usr/share/man/man8/strata-prefetch.8
+gzip -9n "$p/usr/share/man/man8/strata-prefetch.8"
+install -d -m 0700 "$p/var/lib/strata-prefetch"
+write_copyright "$p" strata-prefetch
+finish_deb "$p" strata-prefetch "$ARCH" "$(shlibs /usr/lib/strata/strata-prefetch)"
 
-# --- repository index --------------------------------------------------------
+# --- strata-theme ------------------------------------------------------------------
+p=$WORK/strata-theme
+take "$p" /usr/bin/strata-themegen /usr/share/strata/themes /usr/share/strata/theme-templates
+write_copyright "$p" strata-theme
+finish_deb "$p" strata-theme "$ARCH" "$(shlibs /usr/bin/strata-themegen)"
+
+# --- strata-wm ---------------------------------------------------------------------
+p=$WORK/strata-wm
+take "$p" /usr/bin/strata-wm /usr/bin/strata-ctl /usr/bin/strata-session \
+	/usr/share/wayland-sessions/strata.desktop /usr/share/strata/defaults \
+	/etc/profile.d/zz-strata-autostart.sh
+write_copyright "$p" strata-wm
+finish_deb "$p" strata-wm "$ARCH" "$(shlibs /usr/bin/strata-wm /usr/bin/strata-ctl)"
+
+# --- strata-fonts (data only) ---------------------------------------------------------
+p=$WORK/strata-fonts
+cp -a "$STRATA_ROOT/packaging/strata-fonts/root" "$p"
+install -D -m 0644 "$STRATA_ROOT/assets/fonts/lexend/Lexend[wght].ttf" "$p/usr/share/fonts/truetype/strata/Lexend[wght].ttf"
+install -d "$p/etc/fonts/conf.d" "$p/usr/share/doc/strata-fonts"
+ln -s ../../../usr/share/fontconfig/conf.avail/60-strata.conf "$p/etc/fonts/conf.d/60-strata.conf"
+{
+	echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
+	echo "Upstream-Name: strata-fonts"
+	echo
+	echo "Files: usr/share/fonts/truetype/strata/*"
+	echo "Copyright: 2018 The Lexend Project Authors (https://github.com/googlefonts/lexend)"
+	echo "License: OFL-1.1"
+	sed 's/^$/./; s/^/ /' "$STRATA_ROOT/assets/fonts/lexend/OFL.txt"
+	echo
+	echo "Files: usr/share/fontconfig/*"
+	echo "Copyright: $(date -u -d "@$SOURCE_DATE_EPOCH" +%Y) STRATA developers"
+	echo "License: GPL-3.0-or-later"
+	echo " On Debian systems, see /usr/share/common-licenses/GPL-3."
+} > "$p/usr/share/doc/strata-fonts/copyright"
+finish_deb "$p" strata-fonts all ""
+
+# --- repository index ------------------------------------------------------------------
 (
 	cd "$REPO"
 	apt-ftparchive packages . > Packages

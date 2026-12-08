@@ -104,6 +104,12 @@ static void place_floating(struct server *s, struct view *v, struct wlr_box area
 		v->impl->preferred_size(v, &w, &h);
 		int rh = ridge_px(s, output_showing_level(s, v->level));
 		h += rh;
+		/* A window floated out of the tiled layout still has the full
+		 * size: give it a card size instead, so it reads as floating. */
+		if (w > area.width * 9 / 10 || h > area.height * 9 / 10) {
+			w = area.width * 6 / 10;
+			h = area.height * 7 / 10;
+		}
 		if (w > area.width) w = area.width;
 		if (h > area.height) h = area.height;
 		struct wlr_box ref = area;

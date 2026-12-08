@@ -100,6 +100,7 @@ static void output_destroy(struct wl_listener *l, void *data)
 	wl_list_remove(&o->request_state.link);
 	wl_list_remove(&o->destroy.link);
 	wl_list_remove(&o->link);
+	wlr_scene_node_destroy(&o->ground->node);
 	for (int i = 0; i < 4; i++)
 		wlr_scene_node_destroy(&o->layers[i]->node);
 	wlr_scene_node_destroy(&o->dim->node);
@@ -164,9 +165,8 @@ static void new_output(struct wl_listener *l, void *data)
 		o->layers[i] = wlr_scene_tree_create(parents[i]);
 	float c[4];
 	/* The ground colour of the screen ("void") lives at the very bottom. */
-	struct wlr_scene_rect *ground = wlr_scene_rect_create(o->layers[0], 1, 1,
-		rgba(s->theme.color[STRATA_COLOR_VOID], c, 1.0));
-	wlr_scene_node_lower_to_bottom(&ground->node);
+	o->ground = wlr_scene_rect_create(o->layers[0], 1, 1, rgba(s->theme.color[STRATA_COLOR_VOID], c, 1.0));
+	wlr_scene_node_lower_to_bottom(&o->ground->node);
 	o->dim = wlr_scene_rect_create(s->trees.dim, 1, 1, rgba(s->theme.color[STRATA_COLOR_VOID], c,
 		s->theme.motion.dim_alpha));
 	wlr_scene_node_set_enabled(&o->dim->node, false);
@@ -192,6 +192,26 @@ static void new_output(struct wl_listener *l, void *data)
 	    w->scale, o->level + 1);
 }
 
+/* Re-colour everything the compositor draws after a theme or accent change. */
+void theme_apply(struct server *s)
+{
+	float c[4];
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		wlr_scene_rect_set_color(o->ground, rgba(s->theme.color[STRATA_COLOR_VOID], c, 1.0));
+		wlr_scene_rect_set_color(o->dim, rgba(s->theme.color[STRATA_COLOR_VOID], c, s->theme.motion.dim_alpha));
+		wlr_scene_rect_set_color(o->lock_cover, rgba(s->theme.color[STRATA_COLOR_VOID], c, 1.0));
+	}
+	for (int i = 0; i < s->level_count; i++) {
+		struct view *v;
+		wl_list_for_each(v, &s->levels[i].views, level_link) {
+			wlr_scene_rect_set_color(v->shelf, rgba(s->theme.color[STRATA_COLOR_VOID], c, 1.0));
+			ridge_update(v, true);
+		}
+	}
+	outputs_schedule_frame(s);
+}
+
 /* Recompute boxes after any layout change, then re-arrange everything. */
 static void layout_change(struct wl_listener *l, void *data)
 {
@@ -200,16 +220,8 @@ static void layout_change(struct wl_listener *l, void *data)
 	struct output *o;
 	wl_list_for_each(o, &s->outputs, link) {
 		wlr_output_layout_get_box(s->layout, o->wlr, &o->full);
-		struct wlr_scene_node *ground = NULL;
-		struct wlr_scene_node *n;
-		wl_list_for_each(n, &o->layers[0]->children, link) {
-			ground = n; /* lowest child */
-			break;
-		}
-		if (ground && ground->type == WLR_SCENE_NODE_RECT) {
-			wlr_scene_rect_set_size(wlr_scene_rect_from_node(ground), o->full.width, o->full.height);
-			wlr_scene_node_set_position(ground, o->full.x, o->full.y);
-		}
+		wlr_scene_rect_set_size(o->ground, o->full.width, o->full.height);
+		wlr_scene_node_set_position(&o->ground->node, o->full.x, o->full.y);
 		wlr_scene_rect_set_size(o->dim, o->full.width, o->full.height);
 		wlr_scene_node_set_position(&o->dim->node, o->full.x, o->full.y);
 		wlr_scene_rect_set_size(o->lock_cover, o->full.width, o->full.height);
