@@ -151,9 +151,11 @@ finish_deb "$p" strata-wm "$ARCH" "$(shlibs /usr/bin/strata-wm /usr/bin/strata-c
 
 # --- strata-shell (shell and lock screen) ------------------------------------------
 p=$WORK/strata-shell
-take "$p" /usr/bin/strata-shell /usr/bin/strata-lock /etc/pam.d/strata-lock /usr/libexec/strata/strata-polkit-agent
+take "$p" /usr/bin/strata-shell /usr/bin/strata-lock /etc/pam.d/strata-lock /usr/libexec/strata/strata-polkit-agent \
+	/usr/libexec/strata/strata-iconcache
 write_copyright "$p" strata-shell
-finish_deb "$p" strata-shell "$ARCH" "$(shlibs /usr/bin/strata-shell /usr/bin/strata-lock /usr/libexec/strata/strata-polkit-agent)"
+finish_deb "$p" strata-shell "$ARCH" "$(shlibs /usr/bin/strata-shell /usr/bin/strata-lock /usr/libexec/strata/strata-polkit-agent \
+	/usr/libexec/strata/strata-iconcache)"
 
 # --- strata-settings (Settings app, strata-admin) ------------------------------------
 p=$WORK/strata-settings

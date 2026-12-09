@@ -177,6 +177,23 @@ static const char *footer_line(int i, enum lens_scope sc)
 	return "= math   > command   / files   @ windows   # settings   ? help";
 }
 
+/* App rows show the program's icon; window rows the icon of the app whose
+ * desktop id matches the window's app_id (true for most programs). */
+static const char *row_icon(const struct lens_row *r)
+{
+	if (r->kind == ROW_APP)
+		return icons_for_app(r->arg);
+	if (r->kind == ROW_WINDOW) {
+		uint32_t id = (uint32_t)strtoul(r->arg, NULL, 10);
+		for (int i = 0; i < shell->nwindows; i++)
+			if (shell->windows[i].id == id) {
+				const char *ic = icons_for_app(shell->windows[i].app_id);
+				return ic ? ic : shell->windows[i].app_id; /* app_id is often the icon name too */
+			}
+	}
+	return NULL;
+}
+
 static void draw(struct sui_surface *s, struct sd_canvas *c)
 {
 	(void)s;
@@ -231,6 +248,12 @@ static void draw(struct sui_surface *s, struct sd_canvas *c)
 	int last = shell->lens.first + max_rows();
 	if (last > shell->lens.nrows)
 		last = shell->lens.nrows;
+	/* Reserve an icon column only when a visible row has an icon, so text
+	 * stays aligned within one result list. */
+	int isz = scaled(c, ICON_PX), icol = 0;
+	for (int i = shell->lens.first; i < last; i++)
+		if (icons_has(row_icon(&shell->lens.rows[i])))
+			icol = isz + scaled(c, 8);
 	for (int i = shell->lens.first; i < last; i++) {
 		const struct lens_row *r = &shell->lens.rows[i];
 		bool sel = i == shell->lens.sel;
@@ -238,9 +261,11 @@ static void draw(struct sui_surface *s, struct sd_canvas *c)
 			draw_row_select(c, scaled(c, 1), y, W - scaled(c, 2), rh);
 		uint32_t tagc = r->kind == ROW_CALC ? col(STRATA_COLOR_ACCENT) : col(STRATA_COLOR_MUTED);
 		sd_text(c, mono, pad, sd_baseline(mono, y, rh), tagc, r->tag, tagw - scaled(c, 4));
-		int maintw = (r->sub[0] ? subx : W - scaled(c, 90)) - pad - tagw - scaled(c, 8);
+		if (icol)
+			icons_draw(c, row_icon(r), pad + tagw, y + (rh - isz) / 2, isz);
+		int maintw = (r->sub[0] ? subx : W - scaled(c, 90)) - pad - tagw - icol - scaled(c, 8);
 		uint32_t mainc = r->kind == ROW_NOTICE ? col(STRATA_COLOR_MUTED) : col(STRATA_COLOR_TEXT);
-		sd_text(c, r->kind == ROW_CALC ? big : ui, pad + tagw, sd_baseline(r->kind == ROW_CALC ? big : ui, y, rh),
+		sd_text(c, r->kind == ROW_CALC ? big : ui, pad + tagw + icol, sd_baseline(r->kind == ROW_CALC ? big : ui, y, rh),
 			mainc, r->text, maintw);
 		if (r->sub[0])
 			sd_text(c, ui, subx, sd_baseline(ui, y, rh), col(STRATA_COLOR_MUTED), r->sub,

@@ -231,7 +231,20 @@ static void on_stratum(void *d, struct strata_shell_manager_v1 *m, const char *n
 	else if (!strcmp(name, "session-menu")) lens_open(SCOPE_SESSION, NULL);
 	else if (!strcmp(name, "screenshot")) lens_open(SCOPE_SHOT, NULL);
 	else if (!strcmp(name, "display-mode")) lens_open(SCOPE_DISPLAY, NULL);
-	else if (!strcmp(name, "context")) context_toggle(false);
+	else if (!strcmp(name, "sticky-mods")) {
+		g_strlcpy(shell->sticky, arg ? arg : "", sizeof shell->sticky);
+		spine_update();
+	} else if (!strcmp(name, "a11y-changed") && arg) {
+		bool on = g_str_has_suffix(arg, " on");
+		bool sticky = g_str_has_prefix(arg, "sticky");
+		/* Toggled from the keyboard: keep it across reloads and logins. */
+		strata_config_write_user("accessibility", sticky ? "sticky-keys" : "slow-keys", on ? "true" : "false");
+		notify_local("Accessibility", sticky ? (on ? "Sticky keys on" : "Sticky keys off")
+						      : (on ? "Slow keys on" : "Slow keys off"),
+			     sticky ? (on ? "Tap Shift, Ctrl or Alt, then the key; tap twice to lock. Shift ×5 turns it off."
+					  : "Shift five times turns sticky keys on again.")
+				    : (on ? "Hold a key a moment for it to count." : ""), 0);
+	} else if (!strcmp(name, "context")) context_toggle(false);
 	else if (!strcmp(name, "system")) system_toggle(0);
 	else if (!strcmp(name, "notifications")) system_toggle(1);
 	else if (!strcmp(name, "clear-notifications")) notify_clear_all();
@@ -247,7 +260,7 @@ static void on_stratum(void *d, struct strata_shell_manager_v1 *m, const char *n
 			shell_exec("pkill -x orca || orca");
 		else
 			notify_local("STRATA", "Screen reader not installed",
-				     "Orca arrives with the application set (Phase 6).", 1);
+				     "Install Orca from Settings › Accessibility; it needs about 60 MB.", 1);
 	} else if (!strcmp(name, "text-size")) {
 		double ts = shell->cfg.text_scale + (arg && !strcmp(arg, "down") ? -0.1 : 0.1);
 		ts = ts < 0.75 ? 0.75 : ts > 2.0 ? 2.0 : ts;
@@ -304,6 +317,7 @@ static gboolean config_reload(gpointer data)
 		shell->lock_after_min = lock_after;
 		idle_rearm();
 	}
+	nightlight_apply();
 	spine_create(); /* its width follows the text size */
 	sui_app_redraw_all(shell->app);
 	return G_SOURCE_REMOVE;
@@ -393,6 +407,7 @@ int main(int argc, char **argv)
 	g_unix_signal_add(SIGTERM, on_unix_signal, NULL);
 	g_unix_signal_add(SIGINT, on_unix_signal, NULL);
 	g_main_loop_run(shell->loop);
+	nightlight_stop();
 
 	sui_app_destroy(shell->app);
 	strata_theme_finish(&shell->theme);

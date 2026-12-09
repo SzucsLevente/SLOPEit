@@ -288,6 +288,67 @@ static void apply_clicked(GtkButton *b, gpointer d)
 	display_shown();
 }
 
+/* ------------------------------------------------------------ night light */
+/* The shell runs wlsunset from these keys and follows the file by itself. */
+
+static GtkWidget *night_switch, *night_from, *night_to, *night_temp;
+static guint night_timer;
+static const char *const evening_ids[] = { "18:00", "19:00", "20:00", "21:00", "22:00", "23:00", NULL };
+static const char *const morning_ids[] = { "05:00", "06:00", "07:00", "08:00", "09:00", NULL };
+
+static void night_sensitive(bool on)
+{
+	gtk_widget_set_sensitive(night_from, on);
+	gtk_widget_set_sensitive(night_to, on);
+	gtk_widget_set_sensitive(night_temp, on);
+}
+
+static gboolean night_switch_off(gpointer d)
+{
+	(void)d;
+	switch_set_quiet(night_switch, FALSE);
+	return G_SOURCE_REMOVE;
+}
+
+static gboolean night_set(GtkSwitch *sw, gboolean on, gpointer d)
+{
+	(void)d;
+	if (switch_setting(sw))
+		return FALSE;
+	if (on && !program_exists("wlsunset")) {
+		toast("Night light needs the wlsunset package");
+		g_idle_add(night_switch_off, NULL); /* flip it back once GTK has finished this change */
+		return FALSE;
+	}
+	conf_set("display", "night-light", on ? "true" : "false", 0);
+	night_sensitive(on);
+	return FALSE;
+}
+
+static void night_time_set(GtkComboBox *cb, gpointer key)
+{
+	const char *id = gtk_combo_box_get_active_id(cb);
+	if (id)
+		conf_set("display", key, id, 0);
+}
+
+static gboolean night_temp_apply(gpointer r)
+{
+	night_timer = 0;
+	char v[16];
+	snprintf(v, sizeof v, "%d", (int)(gtk_range_get_value(GTK_RANGE(r)) + 0.5));
+	conf_set("display", "night-light-temperature", v, 0);
+	return G_SOURCE_REMOVE;
+}
+
+static void night_temp_set(GtkRange *r, gpointer d)
+{
+	(void)d;
+	if (night_timer)
+		g_source_remove(night_timer);
+	night_timer = g_timeout_add(500, night_temp_apply, r);
+}
+
 GtkWidget *page_display(void)
 {
 	GtkWidget *p = page_new("DISPLAY", "Screens are set up automatically; changes here are remembered per screen.");
@@ -298,6 +359,20 @@ GtkWidget *page_display(void)
 	apply_button = row_button(s, "Apply the changes", "You get 15 seconds to keep them; otherwise they are undone.",
 				  "Apply", apply_clicked, NULL);
 	note_new(s, "Super+P switches between one screen, both, and the same picture on both from anywhere.");
+
+	s = section_new(p, "NIGHT LIGHT");
+	bool on = strata_parse_bool(conf_get("display", "night-light", "false"), false);
+	night_switch = row_switch(s, "Night light", "Warmer colours in the evening, easier on the eyes; fades in over half an hour.",
+				  on, night_set, NULL);
+	night_from = row_combo(s, "From", NULL, evening_ids, evening_ids, conf_get("display", "night-light-from", "20:00"),
+			       night_time_set, "night-light-from");
+	night_to = row_combo(s, "Until", NULL, morning_ids, morning_ids, conf_get("display", "night-light-to", "07:00"),
+			     night_time_set, "night-light-to");
+	night_temp = row_scale(s, "Warmth", "Lower is warmer (kelvin).", 2500, 5500, 100,
+			       strata_parse_int(conf_get("display", "night-light-temperature", "4000"), 4000, 2500, 6000),
+			       night_temp_set, NULL);
+	gtk_range_set_inverted(GTK_RANGE(night_temp), TRUE);
+	night_sensitive(on);
 	return p;
 }
 

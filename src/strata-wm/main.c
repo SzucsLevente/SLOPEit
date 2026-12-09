@@ -180,8 +180,25 @@ static void setup_environment(struct server *s)
 	setenv("XDG_SESSION_DESKTOP", "strata", 0);
 	setenv("XDG_SESSION_TYPE", "wayland", 1);
 	setenv("QT_QPA_PLATFORM", "wayland;xcb", 0);
+	/* Qt programs take the STRATA palette and Fusion style from qt6ct. */
+	setenv("QT_QPA_PLATFORMTHEME", "qt6ct", 0);
 	setenv("MOZ_ENABLE_WAYLAND", "1", 0);
 	setenv("_JAVA_AWT_WM_NONREPARENTING", "1", 0);
+	/* QtWebEngine browsers (Falkon): fewer renderer processes and a 128 MB
+	 * disk cache; Chromium's low-end mode (smaller caches, less
+	 * prerendering) below 1.5 GB of memory. ARCHITECTURE.md T8. */
+	long mem_kb = 0;
+	FILE *mi = fopen("/proc/meminfo", "re");
+	if (mi) {
+		if (fscanf(mi, "MemTotal: %ld", &mem_kb) != 1)
+			mem_kb = 0;
+		fclose(mi);
+	}
+	setenv("QTWEBENGINE_CHROMIUM_FLAGS",
+	       mem_kb > 0 && mem_kb < 1536L * 1024
+		       ? "--renderer-process-limit=2 --enable-low-end-device-mode --disk-cache-size=134217728"
+		       : "--renderer-process-limit=4 --disk-cache-size=134217728",
+	       0);
 	if (s->software) {
 		/* Without hardware GL, GPU toolkits would render through llvmpipe:
 		 * slower and larger than their own software paths. */
@@ -195,11 +212,15 @@ static void export_to_user_manager(struct server *s)
 {
 	/* D-Bus- and systemd-activated programs (portals, notification clients)
 	 * need to find this display. */
-	char cmd[256];
+	/* Then the XDG autostart entries of installed programs (/etc/xdg/autostart),
+	 * which systemd turns into user units: OnlyShowIn/NotShowIn follow
+	 * XDG_CURRENT_DESKTOP=STRATA. */
+	char cmd[512];
 	snprintf(cmd, sizeof cmd,
 		 "command -v systemctl >/dev/null && systemctl --user import-environment "
 		 "WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE STRATA_VISUAL_TIER "
-		 "GSK_RENDERER QT_QUICK_BACKEND 2>/dev/null");
+		 "GSK_RENDERER QT_QUICK_BACKEND QT_QPA_PLATFORMTHEME QTWEBENGINE_CHROMIUM_FLAGS 2>/dev/null && "
+		 "systemctl --user start --no-block xdg-desktop-autostart.target 2>/dev/null");
 	server_spawn(s, cmd);
 }
 
@@ -443,6 +464,7 @@ int main(int argc, char **argv)
 	xdg_init(&s);
 	layer_init(&s);
 	input_init(&s);
+	input_apply_a11y_config(&s);
 	bindings_load(&s);
 	protocols_init(&s);
 	lock_init(&s);

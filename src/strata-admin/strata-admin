@@ -32,6 +32,17 @@ allowed_package() { # PKG: listed in software.list (the only packages Settings i
 	printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9+.-]+$' || return 1
 	grep -v '^#' "$SOFTWARE_LIST" 2>/dev/null | cut -d'|' -f1 | tr ' ' '\n' | grep -qx "$1"
 }
+desktop_app() { # PKG: Debian's AppStream catalogue (DEP-11) lists it as a desktop application
+	for f in /var/lib/apt/lists/*_dep11_Components-*.yml*; do
+		[ -e "$f" ] || continue
+		/usr/lib/apt/apt-helper cat-file "$f"
+	done | awk -v want="$1" '
+		function check() { if (type == "desktop-application" && pkg == want) found = 1; type = ""; pkg = "" }
+		/^---/ { check(); next }
+		/^Type: / { type = $2 }
+		/^Package: / { pkg = $2 }
+		END { check(); exit !found }'
+}
 apt_noninteractive() {
 	DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confdef \
 		-o Dpkg::Options::=--force-confold -o APT::Status-Fd=1 "$@"
@@ -175,6 +186,15 @@ apt-install|apt-remove)
 	else
 		apt_noninteractive remove "$@"
 	fi ;;
+app-install)
+	# Settings > Software search: any program Debian's catalogue calls a
+	# desktop application, one at a time. Libraries, services and tools
+	# without a desktop entry stay out of reach of this verb.
+	[ $# -eq 1 ] || die "app-install PACKAGE"
+	printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9+.-]+$' || die "bad package name: $1"
+	apt_noninteractive update
+	desktop_app "$1" || die "not a desktop application in Debian's catalogue: $1"
+	apt_noninteractive install --no-install-recommends "$1" ;;
 flathub)
 	case "${1:-}" in
 		on) command -v flatpak >/dev/null || die "flatpak is not installed"

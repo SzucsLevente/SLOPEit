@@ -244,6 +244,14 @@ static void load_dir(GArray *arr, GHashTable *seen, const char *dir, const char 
 			g_strlcpy(a.categories, s ? s : "", sizeof a.categories);
 			g_free(s);
 			strip_field_codes(exec, a.exec, sizeof a.exec);
+			s = g_key_file_get_string(kf, g, "Icon", NULL);
+			if (s && s[0] != '/') {
+				char *dot = strrchr(s, '.'); /* "Icon=foo.png", as strata-iconcache stores it */
+				if (dot && (!strcmp(dot, ".png") || !strcmp(dot, ".svg") || !strcmp(dot, ".xpm")))
+					*dot = '\0';
+			}
+			g_strlcpy(a.icon, s ? s : "", sizeof a.icon);
+			g_free(s);
 			a.terminal = g_key_file_get_boolean(kf, g, "Terminal", NULL);
 			if (a.name[0])
 				g_array_append_val(arr, a);
@@ -273,6 +281,7 @@ void apps_load(void)
 	shell->napps = (int)arr->len;
 	shell->apps = (struct app_entry *)g_array_free(arr, FALSE);
 	apps_loaded_at = g_get_monotonic_time();
+	icons_refresh(0); /* the helper exits at once when nothing changed */
 }
 
 static const struct { const char *label, *cat; } categories[] = {

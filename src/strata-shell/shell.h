@@ -8,6 +8,8 @@
 #include <glib.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/sysmacros.h>
+#include <sys/types.h>
 
 #include "draw.h"
 #include "strata.h"
@@ -40,7 +42,12 @@ struct note {
 	char app[64];
 	char summary[160];
 	char body[512];
+	char icon[112];         /* icon-cache name, or empty */
 	char actions[8][2][64]; /* key, label */
+	/* Shell-internal notifications handle their own actions instead of
+	 * emitting ActionInvoked on D-Bus. */
+	void (*local_cb)(const char *action, const char *arg);
+	char local_arg[64];
 	int nactions;
 	int urgency;            /* 0 low, 1 normal, 2 critical */
 	int64_t time;           /* monotonic us when received */
@@ -78,7 +85,18 @@ struct app_entry {
 	char keywords[256];
 	char categories[160];
 	char exec[512];
+	char icon[112];
 	bool terminal;
+};
+
+#define MAX_DRIVES 8
+struct drive {
+	char name[32];          /* kernel name: sdb1 */
+	char label[96];
+	char size[24];
+	char mount[256];        /* empty when not mounted */
+	dev_t disk;             /* whole disk, to eject all its partitions */
+	bool busy;              /* mount or eject in progress */
 };
 
 struct shell {
@@ -170,6 +188,16 @@ struct shell {
 		int value, max;
 		char name[64];
 	} backlight;
+	struct drive drives[MAX_DRIVES];
+	int ndrives;
+	struct {
+		bool present;       /* BlueZ running with an adapter */
+		bool powered;
+		int connected;
+		char adapter[96];
+		char device[96];    /* name of the first connected device */
+	} bt;
+	char sticky[64];         /* "latched;locked" from strata-wm, empty = sticky keys off */
 	bool dnd;
 	struct {
 		int what;           /* 0 none, 1 volume, 2 brightness */
@@ -246,12 +274,28 @@ const char *scope_name(enum lens_scope s);
 /* math.c */
 bool calc_eval(const char *expr, char *out, size_t outlen, char *alt, size_t altlen);
 
+/* icons.c: application icons from strata-iconcache's file */
+#define ICON_PX 18 /* logical size of an icon in a lens row or a toast */
+void icons_refresh(int px);
+bool icons_has(const char *name);
+bool icons_draw(struct sd_canvas *c, const char *name, int x, int y, int size);
+const char *icons_for_app(const char *id);
+void icons_finish(void);
+
+/* drives.c */
+void drives_init(void);
+void drives_scan(bool notify_new);
+void drives_open(const char *name);
+void drives_eject(const char *name);
+
 /* notify.c */
 void notify_init(void);
 void notify_dismiss(uint32_t id, int reason);
 void notify_clear_all(void);
 void notify_invoke(uint32_t id, const char *action);
 void notify_local(const char *app, const char *summary, const char *body, int urgency);
+void notify_local_full(const char *app, const char *icon, const char *summary, const char *body,
+		       const char *const *actions, void (*cb)(const char *action, const char *arg), const char *arg);
 void notify_set_dnd(bool on);
 
 /* system.c */
@@ -263,6 +307,9 @@ void brightness_change(int delta_percent);
 void network_wifi_power(bool on);
 void network_connect(const char *path);
 void power_action(const char *what);
+void bluetooth_power(bool on);
+void nightlight_apply(void);
+void nightlight_stop(void);
 void clock_start(void);
 void clock_text(char *hh, char *mm, char *date, size_t n);
 

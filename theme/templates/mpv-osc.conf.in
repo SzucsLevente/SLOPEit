@@ -1,0 +1,17 @@
+# {{ marker }}
+# mpv's on-screen controller in STRATA's colours ({{ theme.name }}, accent {{ accent }}).
+layout=bottombar
+seekbarstyle=bar
+deadzonesize=1
+boxalpha=20
+background_color={{ color.void | hex }}
+timecode_color={{ color.text | hex }}
+title_color={{ color.text | hex }}
+time_pos_color={{ color.text | hex }}
+buttons_color={{ color.text | hex }}
+top_buttons_color={{ color.muted | hex }}
+small_buttonsL_color={{ color.muted | hex }}
+small_buttonsR_color={{ color.muted | hex }}
+held_element_color={{ color.accent | hex }}
+seekbarfg_color={{ color.accent | hex }}
+seekbarbg_color={{ color.ridge | hex }}

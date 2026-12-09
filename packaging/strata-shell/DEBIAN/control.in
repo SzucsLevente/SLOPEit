@@ -5,11 +5,14 @@ Maintainer: STRATA developers <noreply@strata.invalid>
 Section: x11
 Priority: optional
 Depends: @SHLIBS@, strata-wm (= @VERSION@), libpam-runtime, wl-clipboard, xdg-utils
-Recommends: plocate, libnotify-bin, grim, slurp, wlr-randr, polkitd
+Recommends: plocate, libnotify-bin, grim, slurp, wlr-randr, polkitd, udisks2, librsvg2-common,
+ adwaita-icon-theme
 Description: STRATA desktop shell and lock screen
  strata-shell draws the Cross-Section desktop around strata-wm: the Spine on
  the left edge, the lens (one search line for apps, files, windows, settings,
  math and commands), the context and system strata, notifications
  (org.freedesktop.Notifications), the shortcut map and the first-run card.
  strata-lock is the session lock screen (ext-session-lock-v1, PAM);
- strata-polkit-agent asks for administrator passwords.
+ strata-polkit-agent asks for administrator passwords; strata-iconcache renders
+ application icons into a file the shell maps, so the shell itself never
+ loads image decoders.

@@ -1,0 +1,44 @@
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "DontCheckDefaultBrowser": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "Preferences": {
+      "browser.cache.disk.capacity": {
+        "Value": 131072,
+        "Status": "default"
+      },
+      "browser.cache.disk.smart_size.enabled": {
+        "Value": false,
+        "Status": "default"
+      },
+      "browser.cache.memory.capacity": {
+        "Value": 32768,
+        "Status": "default"
+      },
+      "browser.sessionstore.interval": {
+        "Value": 60000,
+        "Status": "default"
+      },
+      "browser.tabs.unloadOnLowMemory": {
+        "Value": true,
+        "Status": "default"
+      },
+      "dom.ipc.processCount": {
+        "Value": 2,
+        "Status": "default"
+      },
+      "browser.preferences.defaultPerformanceSettings.enabled": {
+        "Value": false,
+        "Status": "default"
+      },
+      "media.ffmpeg.vaapi.enabled": {
+        "Value": true,
+        "Status": "default"
+      }
+    }
+  }
+}

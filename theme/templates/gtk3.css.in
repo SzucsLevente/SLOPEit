@@ -1,9 +1,12 @@
 /* {{ marker }}
- * STRATA colours and shapes for GTK 3 applications, on top of Adwaita
- * ({{ theme.name }}, accent {{ accent }}). DESIGN.md §5: square corners, 1 px
- * lines, accent only for focus and selection, no shadows or blur.
- * Phase 6 extends this into a complete GTK 3 theme. */
+ * STRATA for GTK 3 applications ({{ theme.name }}, accent {{ accent }}).
+ * Loaded on top of Adwaita (light or dark to match), it restyles every
+ * widget GTK 3 programs commonly use: DESIGN.md §5 square corners, 1 px
+ * lines, flat fills, accent only for focus and selection, a 3 px accent bar
+ * for the selected row, no gradients, shadows or blur. Animations follow the
+ * visual mode through gtk-enable-animations (settings.ini). */
 
+/* ------------------------------------------------------------- colours */
 @define-color theme_bg_color {{ color.base }};
 @define-color theme_fg_color {{ color.text }};
 @define-color theme_base_color {{ color.raise }};
@@ -14,9 +17,9 @@
 @define-color insensitive_fg_color {{ color.faint }};
 @define-color insensitive_base_color {{ color.base }};
 @define-color theme_unfocused_bg_color {{ color.base }};
-@define-color theme_unfocused_fg_color {{ color.muted }};
+@define-color theme_unfocused_fg_color {{ color.text }};
 @define-color theme_unfocused_base_color {{ color.raise }};
-@define-color theme_unfocused_text_color {{ color.muted }};
+@define-color theme_unfocused_text_color {{ color.text }};
 @define-color theme_unfocused_selected_bg_color {{ color.ridge }};
 @define-color theme_unfocused_selected_fg_color {{ color.text }};
 @define-color borders {{ color.line }};
@@ -25,33 +28,78 @@
 @define-color error_color {{ color.crit }};
 @define-color success_color {{ color.ok }};
 @define-color accent_color {{ color.accent }};
+@define-color link_color {{ color.accent }};
+@define-color visited_link_color {{ color.accent | mix color.text 0.35 }};
+@define-color wm_bg {{ color.ridge }};
+@define-color content_view_bg {{ color.raise }};
 
+/* ------------------------------------------------------------- base */
 * {
 	outline-color: {{ color.accent | alpha 0.8 }};
 	outline-style: solid;
+	outline-offset: -2px;
 	outline-width: 1px;
 	-gtk-outline-radius: 0;
+	-gtk-icon-shadow: none;
+	text-shadow: none;
 }
 
-window, .background, dialog {
+window, .background, dialog, messagedialog, assistant, filechooser {
 	background-color: {{ color.base }};
 	color: {{ color.text }};
 }
+window:backdrop, .background:backdrop { background-color: {{ color.base }}; color: {{ color.text }}; }
 
-headerbar, .titlebar, toolbar, .toolbar, actionbar {
+label.dim-label, .dim-label, label.separator { color: {{ color.muted }}; opacity: 1; }
+label:disabled, *:disabled { color: {{ color.faint }}; }
+label selection { background-color: {{ color.accent | alpha 0.35 }}; color: {{ color.text }}; }
+*:link, button.link, button.link:link { color: {{ color.accent }}; }
+*:visited, button.link:visited { color: {{ color.accent | mix color.text 0.35 }}; }
+.accelerator { color: {{ color.faint }}; }
+.monospace { font-family: "{{ font.mono }}"; }
+
+/* --------------------------------------------- headerbar, toolbars, menubar */
+headerbar, .titlebar, .titlebar:not(headerbar), headerbar:backdrop {
 	background-image: none;
 	background-color: {{ color.ridge }};
 	color: {{ color.text }};
+	border: none;
+	border-bottom: 1px solid {{ color.line }};
+	border-radius: 0;
+	box-shadow: none;
+	min-height: 34px;
+	padding: 0 6px;
+}
+headerbar .title { font-weight: normal; }
+headerbar .subtitle { color: {{ color.muted }}; }
+headerbar entry, headerbar button, headerbar spinbutton { margin-top: 4px; margin-bottom: 4px; }
+.titlebar .title { font-weight: normal; }
+
+toolbar, .toolbar, .inline-toolbar, actionbar, actionbar > revealer > box, searchbar, searchbar > revealer > box {
+	background-image: none;
+	background-color: {{ color.base }};
 	border-color: {{ color.line }};
 	border-radius: 0;
 	box-shadow: none;
-	min-height: 32px;
+	padding: 3px;
 }
+.primary-toolbar, toolbar.primary-toolbar { background-color: {{ color.ridge }}; border-bottom: 1px solid {{ color.line }}; }
+actionbar > revealer > box { border-top: 1px solid {{ color.line }}; }
+searchbar > revealer > box { border-bottom: 1px solid {{ color.line }}; }
 
-headerbar .title { font-weight: normal; }
-headerbar .subtitle { color: {{ color.muted }}; }
+menubar, .menubar {
+	background-color: {{ color.ridge }};
+	border-bottom: 1px solid {{ color.line }};
+	padding: 0;
+	box-shadow: none;
+}
+menubar > menuitem { padding: 4px 10px; border-radius: 0; }
+menubar > menuitem:hover { background-color: {{ color.raise }}; box-shadow: inset 0 -2px {{ color.accent }}; color: {{ color.text }}; }
 
-button {
+statusbar { background-color: {{ color.base }}; border-top: 1px solid {{ color.line }}; padding: 2px 8px; color: {{ color.muted }}; }
+
+/* ------------------------------------------------------------- buttons */
+button, button.titlebutton, .linked > button, combobox button.combo, filechooserbutton button {
 	background-image: none;
 	background-color: {{ color.ridge }};
 	color: {{ color.text }};
@@ -60,89 +108,382 @@ button {
 	box-shadow: none;
 	text-shadow: none;
 	-gtk-icon-shadow: none;
+	min-height: 24px;
+	min-width: 16px;
+	padding: 3px 10px;
 }
-button:hover { background-color: {{ color.ridge | mix color.text 0.06 }}; }
-button:active, button:checked {
+button:hover, combobox button.combo:hover { background-color: {{ color.ridge | mix color.text 0.07 }}; border-color: {{ color.line | mix color.text 0.15 }}; }
+button:active, button:checked, button:active:hover, button:checked:hover {
 	background-color: {{ color.raise }};
 	box-shadow: inset 0 -2px {{ color.accent }};
+	color: {{ color.text }};
 }
-button:disabled { color: {{ color.faint }}; background-color: {{ color.base }}; }
-button.suggested-action {
+button:disabled, button:disabled:backdrop { color: {{ color.faint }}; background-color: {{ color.base }}; border-color: {{ color.line }}; }
+button:backdrop { background-color: {{ color.ridge }}; color: {{ color.text }}; }
+button:focus { border-color: {{ color.accent }}; }
+button.suggested-action, button.default {
 	background-color: {{ color.accent }};
 	color: {{ color.void }};
 	border-color: {{ color.accent }};
 }
-button.destructive-action {
-	background-color: {{ color.crit }};
-	color: {{ color.void }};
-	border-color: {{ color.crit }};
+button.suggested-action:hover { background-color: {{ color.accent | mix color.text 0.12 }}; }
+button.suggested-action:disabled { background-color: {{ color.ridge }}; color: {{ color.faint }}; border-color: {{ color.line }}; }
+button.destructive-action { background-color: {{ color.crit }}; color: {{ color.void }}; border-color: {{ color.crit }}; }
+button.destructive-action:hover { background-color: {{ color.crit | mix color.text 0.12 }}; }
+button.flat, button.image-button.flat, toolbar button, .toolbar button, headerbar button.flat, popover button.flat,
+button.sidebar-button, .path-bar button {
+	border-color: transparent;
+	background-color: transparent;
 }
-button.flat { border-color: transparent; background-color: transparent; }
+button.flat:hover, toolbar button:hover, .toolbar button:hover, .path-bar button:hover {
+	background-color: {{ color.ridge | mix color.text 0.07 }};
+	border-color: {{ color.line }};
+}
+toolbar button:checked, .path-bar button:checked { background-color: {{ color.raise }}; box-shadow: inset 0 -2px {{ color.accent }}; }
+button.image-button { padding: 3px 5px; }
+button.titlebutton { border-color: transparent; background-color: transparent; padding: 2px; min-height: 18px; }
+button.titlebutton:hover { background-color: {{ color.raise }}; }
+button.titlebutton.close:hover { background-color: {{ color.crit }}; color: {{ color.void }}; }
+.linked > button:not(:first-child), .linked > entry:not(:first-child), .linked > combobox:not(:first-child) > box > button.combo {
+	border-left-width: 0;
+}
+.linked.vertical > button:not(:first-child) { border-top-width: 0; border-left-width: 1px; }
+modelbutton, modelbutton.flat { border-radius: 0; padding: 4px 12px; background: none; border: none; }
+modelbutton:hover { background-color: {{ color.ridge }}; box-shadow: inset 3px 0 {{ color.accent }}; }
 
-entry, spinbutton, textview text, .view, treeview.view, iconview, list, row {
+/* --------------------------------------------------------- entries, spins */
+entry, spinbutton:not(.vertical), spinbutton.vertical > entry, textview text, .view, treeview.view, iconview, list,
+flowbox, calendar {
 	background-image: none;
 	background-color: {{ color.raise }};
 	color: {{ color.text }};
 	border-radius: 0;
 	box-shadow: none;
 }
-entry, spinbutton { border: 1px solid {{ color.line }}; }
-entry:focus, spinbutton:focus { border-color: {{ color.accent }}; box-shadow: inset 0 -2px {{ color.accent }}; }
+entry, spinbutton:not(.vertical), calendar {
+	border: 1px solid {{ color.line }};
+	min-height: 26px;
+	padding-left: 8px;
+	padding-right: 8px;
+	caret-color: {{ color.accent }};
+}
+entry:focus, spinbutton:focus, spinbutton:focus-within { border-color: {{ color.accent }}; box-shadow: inset 0 -2px {{ color.accent }}; }
+entry:disabled, spinbutton:disabled { background-color: {{ color.base }}; color: {{ color.faint }}; }
+entry.error, entry.warning { border-color: {{ color.crit }}; box-shadow: inset 0 -2px {{ color.crit }}; color: {{ color.text }}; }
+entry.warning { border-color: {{ color.warn }}; box-shadow: inset 0 -2px {{ color.warn }}; }
+entry image { color: {{ color.muted }}; }
+entry progress { border: none; background-color: transparent; background-image: none; border-bottom: 2px solid {{ color.accent }}; border-radius: 0; box-shadow: none; }
+entry placeholder, entry .placeholder { color: {{ color.faint }}; }
+spinbutton:not(.vertical) button, spinbutton.vertical button {
+	border: none;
+	border-left: 1px solid {{ color.line }};
+	background-color: transparent;
+	color: {{ color.muted }};
+	min-width: 22px;
+	padding: 0 4px;
+}
+spinbutton:not(.vertical) button:hover { background-color: {{ color.ridge }}; color: {{ color.text }}; }
 
-selection, *:selected, row:selected, .view:selected, treeview.view:selected,
-iconview:selected, textview text selection {
+/* ------------------------------------------------- lists, trees, views */
+selection, *:selected, row:selected, .view:selected, treeview.view:selected, iconview:selected,
+textview text selection, flowboxchild:selected, entry selection, label selection:focus,
+calendar:selected {
+	background-color: {{ color.ridge }};
+	color: {{ color.text }};
+}
+row:selected, treeview.view:selected, .view:selected, flowboxchild:selected, iconview:selected {
+	box-shadow: inset 3px 0 {{ color.accent }};
+}
+row:selected:focus, treeview.view:selected:focus, iconview:selected:focus, .view:selected:focus {
+	background-color: {{ color.ridge | mix color.accent 0.14 }};
+}
+textview text selection, entry selection { background-color: {{ color.accent | alpha 0.35 }}; }
+row { border-radius: 0; }
+row.activatable:hover, list row:hover, flowboxchild:hover { background-color: {{ color.ridge | alpha 0.6 }}; }
+list, listbox { border-color: {{ color.line }}; }
+list row:not(:last-child), listbox row { border-bottom: 1px solid {{ color.line | alpha 0.5 }}; }
+
+treeview.view { border-left-color: {{ color.line }}; border-top-color: {{ color.line }}; }
+treeview.view:hover { background-color: {{ color.ridge | alpha 0.5 }}; }
+treeview.view.separator { color: {{ color.line }}; }
+treeview.view header button, treeview header button, column-header button {
+	background-color: {{ color.base }};
+	color: {{ color.muted }};
+	font-family: "{{ font.mono }}";
+	border: none;
+	border-right: 1px solid {{ color.line }};
+	border-bottom: 1px solid {{ color.line }};
+	padding: 2px 8px;
+	min-height: 22px;
+}
+treeview.view header button:hover { color: {{ color.text }}; background-color: {{ color.ridge }}; }
+treeview.view.expander { color: {{ color.muted }}; }
+treeview.view.expander:hover { color: {{ color.text }}; }
+treeview.view.dnd { border: 1px solid {{ color.accent }}; }
+treeview.view.rubberband, .rubberband, rubberband {
+	border: 1px solid {{ color.accent }};
+	background-color: {{ color.accent | alpha 0.18 }};
+}
+iconview { padding: 4px; }
+.content-view, iconview.content-view { background-color: {{ color.raise }}; }
+
+/* -------------------------------------------- sidebars, panes, frames */
+.sidebar, placessidebar, stacksidebar, placessidebar.sidebar list, stacksidebar list {
+	background-color: {{ color.base }};
+	border-color: {{ color.line }};
+	border-style: solid;
+}
+.sidebar row, placessidebar row { padding: 4px 8px; }
+placessidebar row:selected, .sidebar row:selected, stacksidebar row:selected {
 	background-color: {{ color.ridge }};
 	color: {{ color.text }};
 	box-shadow: inset 3px 0 {{ color.accent }};
 }
+placessidebar row label, placessidebar row image { color: inherit; }
+placessidebar row.sidebar-new-bookmark-row { color: {{ color.accent }}; }
 
-menu, .menu, .context-menu, popover, popover.background {
+paned > separator, paned.horizontal > separator, paned.vertical > separator {
+	background-image: none;
+	background-color: {{ color.line }};
+	min-width: 1px;
+	min-height: 1px;
+}
+paned > separator.wide { background-color: {{ color.ridge }}; min-width: 5px; min-height: 5px; }
+separator { background-color: {{ color.line }}; min-width: 1px; min-height: 1px; }
+frame > border, .frame, scrolledwindow.frame, viewport.frame { border: 1px solid {{ color.line }}; border-radius: 0; box-shadow: none; }
+scrolledwindow undershoot.top, scrolledwindow undershoot.bottom, scrolledwindow undershoot.left,
+scrolledwindow undershoot.right, scrolledwindow overshoot.top, scrolledwindow overshoot.bottom,
+scrolledwindow overshoot.left, scrolledwindow overshoot.right {
+	background: none;
+	box-shadow: none;
+}
+scrolledwindow junction { background-color: {{ color.base }}; }
+
+/* ----------------------------------------------------------- notebook */
+notebook { background-color: {{ color.raise }}; }
+notebook > header { background-color: {{ color.base }}; border-color: {{ color.line }}; box-shadow: none; }
+notebook > header.top { border-bottom: 1px solid {{ color.line }}; }
+notebook > header.bottom { border-top: 1px solid {{ color.line }}; }
+notebook > header tab {
+	border-radius: 0;
+	color: {{ color.muted }};
+	padding: 4px 12px;
+	min-height: 22px;
+	border: none;
+	background: none;
+	box-shadow: none;
+}
+notebook > header tab:hover { color: {{ color.text }}; background-color: {{ color.ridge }}; }
+notebook > header tab:checked { color: {{ color.text }}; background-color: {{ color.raise }}; box-shadow: inset 0 -2px {{ color.accent }}; }
+notebook > header.bottom tab:checked { box-shadow: inset 0 2px {{ color.accent }}; }
+notebook > header tab button.flat { padding: 0; min-height: 16px; min-width: 16px; margin-left: 6px; color: {{ color.muted }}; }
+notebook > header tab button.flat:hover { color: {{ color.crit }}; background: none; border-color: transparent; }
+notebook > stack:not(:only-child) { background-color: {{ color.raise }}; }
+
+/* -------------------------------------------- menus, popovers, tooltips */
+menu, .menu, .context-menu, popover, popover.background, popover.menu, .csd menu, .csd popover {
 	background-color: {{ color.raise }};
 	color: {{ color.text }};
 	border: 1px solid {{ color.line }};
 	border-radius: 0;
-	box-shadow: 4px 4px 0 {{ color.void }};
+	box-shadow: none;
 	padding: 4px 0;
 }
-menuitem:hover, modelbutton:hover { background-color: {{ color.ridge }}; box-shadow: inset 3px 0 {{ color.accent }}; }
+popover { padding: 6px; }
+menu menuitem, .menu menuitem, .context-menu menuitem {
+	padding: 4px 14px;
+	min-height: 18px;
+	border-radius: 0;
+	text-shadow: none;
+}
+menu menuitem:hover, .menu menuitem:hover {
+	background-color: {{ color.ridge }};
+	color: {{ color.text }};
+	box-shadow: inset 3px 0 {{ color.accent }};
+}
+menu menuitem:disabled { color: {{ color.faint }}; }
+menu menuitem accelerator { color: {{ color.faint }}; }
+menu separator, .menu separator { margin: 4px 0; background-color: {{ color.line }}; }
+menu check, menu radio { background-color: {{ color.raise }}; }
+menu arrow { color: {{ color.muted }}; }
+.csd.popup decoration { border-radius: 0; box-shadow: 4px 4px 0 {{ color.void | alpha 0.6 }}; }
 
-tooltip, tooltip.background {
+tooltip, tooltip.background, .tooltip, tooltip.background.csd {
 	background-color: {{ color.ridge }};
 	color: {{ color.text }};
 	border: 1px solid {{ color.line }};
 	border-radius: 0;
+	box-shadow: none;
+	padding: 4px 8px;
 }
+tooltip * { color: {{ color.text }}; }
 
-notebook > header { background-color: {{ color.base }}; border-color: {{ color.line }}; }
-notebook > header tab { border-radius: 0; color: {{ color.muted }}; }
-notebook > header tab:checked { color: {{ color.text }}; box-shadow: inset 0 -2px {{ color.accent }}; }
+/* --------------------------------------- checks, radios, switches, scales */
+check, radio, treeview.view check, treeview.view radio, menu check, menu radio {
+	background-image: none;
+	background-color: {{ color.raise }};
+	border: 1px solid {{ color.muted }};
+	color: {{ color.void }};
+	min-width: 14px;
+	min-height: 14px;
+	box-shadow: none;
+	-gtk-icon-source: none;
+}
+check { border-radius: 0; }
+radio { border-radius: 100%; }
+check:hover, radio:hover { border-color: {{ color.text }}; }
+check:checked, radio:checked, check:indeterminate, radio:indeterminate {
+	background-color: {{ color.accent }};
+	border-color: {{ color.accent }};
+	color: {{ color.void }};
+}
+check:checked { -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
+check:indeterminate, radio:indeterminate { -gtk-icon-source: -gtk-icontheme("list-remove-symbolic"); }
+radio:checked { -gtk-icon-source: -gtk-icontheme("media-record-symbolic"); }
+check:disabled, radio:disabled { border-color: {{ color.faint }}; background-color: {{ color.base }}; }
+checkbutton:hover, radiobutton:hover { color: {{ color.text }}; }
 
-scrollbar { background-color: transparent; border: none; }
+switch {
+	border-radius: 0;
+	background-color: {{ color.ridge }};
+	border: 1px solid {{ color.line }};
+	color: transparent;
+	font-size: 0;
+	min-width: 36px;
+	min-height: 18px;
+	box-shadow: none;
+}
+switch:checked { background-color: {{ color.accent }}; border-color: {{ color.accent }}; }
+switch:disabled { opacity: 0.5; }
+switch slider {
+	border-radius: 0;
+	background-image: none;
+	background-color: {{ color.text }};
+	border: none;
+	box-shadow: none;
+	min-width: 16px;
+	min-height: 16px;
+	margin: 1px;
+}
+switch:checked slider { background-color: {{ color.void }}; }
+
+scale { min-height: 12px; padding: 6px 10px; }
+scale trough, progressbar trough, levelbar trough {
+	background-image: none;
+	background-color: {{ color.ridge }};
+	border: 1px solid {{ color.line }};
+	border-radius: 0;
+	box-shadow: none;
+	min-height: 4px;
+	min-width: 4px;
+}
+scale highlight, progressbar progress, levelbar block.filled, levelbar block.high {
+	background-image: none;
+	background-color: {{ color.accent }};
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+}
+levelbar block.low { background-color: {{ color.warn }}; }
+levelbar block.empty { background-color: {{ color.ridge }}; }
+scale slider {
+	background-image: none;
+	background-color: {{ color.text }};
+	border: 1px solid {{ color.void }};
+	border-radius: 0;
+	box-shadow: none;
+	min-width: 12px;
+	min-height: 12px;
+	margin: -5px;
+}
+scale slider:hover { background-color: {{ color.accent }}; }
+scale marks, scale value { color: {{ color.muted }}; font-family: "{{ font.mono }}"; }
+progressbar { color: {{ color.muted }}; font-family: "{{ font.mono }}"; font-size: smaller; }
+progressbar progress { min-height: 4px; }
+progressbar.osd progress { background-color: {{ color.accent }}; }
+spinner { color: {{ color.accent }}; }
+
+/* --------------------------------------------------- combo, expander */
+combobox arrow, menubutton arrow, expander arrow { color: {{ color.muted }}; }
+combobox window menu { padding: 2px 0; }
+expander title > arrow:hover, expander:hover { color: {{ color.text }}; }
+calendar { padding: 4px; }
+calendar.header { border-bottom: 1px solid {{ color.line }}; background-color: {{ color.base }}; border-radius: 0; }
+calendar.button { color: {{ color.muted }}; }
+calendar:selected { box-shadow: inset 0 -2px {{ color.accent }}; }
+calendar.highlight { color: {{ color.accent }}; font-family: "{{ font.mono }}"; }
+calendar:indeterminate { color: {{ color.faint }}; }
+
+/* ------------------------------------------------- infobars, dialogs */
+infobar, infobar > revealer > box {
+	background-image: none;
+	background-color: {{ color.ridge }};
+	color: {{ color.text }};
+	border: none;
+	border-bottom: 1px solid {{ color.line }};
+	box-shadow: none;
+}
+infobar.info > revealer > box, infobar.question > revealer > box { box-shadow: inset 3px 0 {{ color.accent }}; }
+infobar.warning > revealer > box { box-shadow: inset 3px 0 {{ color.warn }}; }
+infobar.error > revealer > box { box-shadow: inset 3px 0 {{ color.crit }}; }
+infobar button { background-color: {{ color.raise }}; }
+
+dialog .dialog-action-area button, messagedialog .dialog-action-area button { min-width: 72px; }
+messagedialog .titlebar, messagedialog.csd .titlebar { background-color: {{ color.raise }}; border: none; }
+messagedialog .dialog-action-box { border-top: 1px solid {{ color.line }}; margin-top: 8px; }
+messagedialog .dialog-action-box button { border-radius: 0; }
+messagedialog label.title { font-weight: normal; font-family: "{{ font.mono }}"; letter-spacing: 1px; }
+
+/* --------------------------------------------------- file chooser */
+filechooser .path-bar.linked > button { border-radius: 0; }
+filechooser #pathbarbox { background-color: {{ color.base }}; border-bottom: 1px solid {{ color.line }}; }
+filechooser placessidebar { border-right: 1px solid {{ color.line }}; }
+
+/* -------------------------------------------------------- scrollbars */
+scrollbar, scrollbar.overlay-indicator {
+	background-color: transparent;
+	border: none;
+	-GtkScrollbar-has-backward-stepper: false;
+	-GtkScrollbar-has-forward-stepper: false;
+}
+scrollbar trough { background-color: transparent; border: none; }
 scrollbar slider {
 	min-width: 6px;
 	min-height: 6px;
 	border-radius: 0;
 	background-color: {{ color.faint }};
 	border: 2px solid transparent;
+	background-clip: padding-box;
 }
 scrollbar slider:hover { background-color: {{ color.muted }}; }
+scrollbar slider:active { background-color: {{ color.accent }}; }
+scrollbar.overlay-indicator:not(.dragging):not(.hovering) slider { min-width: 3px; min-height: 3px; background-color: {{ color.muted }}; }
+scrollbar button { min-width: 0; min-height: 0; padding: 0; border: none; background: none; }
 
-check, radio {
-	background-image: none;
-	background-color: {{ color.raise }};
-	border: 1px solid {{ color.muted }};
-	color: {{ color.void }};
+/* -------------------------------------------- window decoration (CSD) */
+/* STRATA draws the ridge itself; programs that insist on drawing their own
+ * title bar get the same flat look and no rounded corners or shadow. */
+decoration, .csd decoration, window.csd decoration, decoration:backdrop {
+	border-radius: 0;
+	box-shadow: none;
+	border: 1px solid {{ color.line }};
+	margin: 0;
 }
-radio { border-radius: 100%; }
-check:checked, radio:checked { background-color: {{ color.accent }}; border-color: {{ color.accent }}; }
+window.csd, window.solid-csd { border-radius: 0; }
+window.ssd decoration { box-shadow: none; border: none; }
 
-switch { border-radius: 0; background-color: {{ color.ridge }}; border: 1px solid {{ color.line }}; }
-switch:checked { background-color: {{ color.accent }}; }
-switch slider { border-radius: 0; background-color: {{ color.text }}; border: none; box-shadow: none; }
-
-progressbar progress, scale highlight, levelbar block.filled { background-color: {{ color.accent }}; border-radius: 0; }
-progressbar trough, scale trough, levelbar trough { background-color: {{ color.ridge }}; border-radius: 0; }
-scale slider { border-radius: 0; background-color: {{ color.text }}; }
-
-separator { background-color: {{ color.line }}; min-width: 1px; min-height: 1px; }
-.sidebar, placessidebar, stacksidebar { background-color: {{ color.base }}; border-color: {{ color.line }}; }
+/* --------------------------------------------------------- misc */
+.osd, .app-notification, .app-notification.frame {
+	background-color: {{ color.ridge | alpha 0.96 }};
+	color: {{ color.text }};
+	border: 1px solid {{ color.line }};
+	border-radius: 0;
+	box-shadow: none;
+}
+.view text, textview { caret-color: {{ color.accent }}; }
+textview border { background-color: {{ color.base }}; }
+.error { color: {{ color.crit }}; }
+.warning { color: {{ color.warn }}; }
+.success { color: {{ color.ok }}; }
+/* Mousepad, PCManFM and others: the "dirty"/modified marks in tabs. */
+.view:selected:backdrop, row:selected:backdrop { background-color: {{ color.ridge }}; color: {{ color.text }}; }

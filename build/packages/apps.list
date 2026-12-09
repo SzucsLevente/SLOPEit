@@ -1,0 +1,29 @@
+# STRATA applications (Phase 6, docs/APPS.md). Chosen by measured memory on
+# 1-2 GB machines and by installed size; GTK 3 or Qt with a STRATA theme, never
+# libadwaita (it ignores themes, ARCHITECTURE.md T4).
+#
+# The web browser and the PDF viewer are added below once measured
+# (tests/qemu/apps-test.py builds an image with every candidate).
+pcmanfm                     # files (GTK 3), 7 MB
+mousepad                    # text editor (GTK 3)
+ristretto                   # images (GTK 3)
+xarchiver                   # archives (GTK 3)
+7zip                        # zip, 7z, tar.* and more for xarchiver
+mpv                         # video and music; the smallest player (every one carries ffmpeg)
+playerctl                   # play/pause/next keys for any player
+# --- sound: PipeWire, socket-activated in the user session
+pipewire-audio
+wireplumber
+pipewire-pulse
+# --- removable drives: the shell mounts them through UDisks2
+udisks2
+# --- icons, SVG, fonts, user folders
+librsvg2-common             # GTK's SVG loader: without it symbolic icons are blank
+adwaita-icon-theme
+fonts-liberation            # metric-compatible Arial, Times, Courier for documents and the web
+xdg-user-dirs               # Documents, Pictures ... in the home folder
+gsettings-desktop-schemas   # GTK reads its theme name here: STRATA re-themes running programs through it
+libglib2.0-bin              # the gsettings tool
+# --- night light, app search in Settings
+wlsunset
+appstream

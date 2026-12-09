@@ -50,6 +50,7 @@ admin_tests() {
 	check "admin: renames the computer (hostname + hosts)" sh -c "$A hostname test-pc >/dev/null && grep -qx test-pc /etc/hostname && grep -q '127.0.1.1.*test-pc' /etc/hosts && [ \$(hostname) = test-pc ]"
 	check "admin: refuses a bad computer name" sh -c "! $A hostname '-bad name' >/dev/null 2>&1"
 	check "admin: refuses packages outside software.list" sh -c "STRATA_SOFTWARE_LIST=$DEST/usr/share/strata/software.list $A apt-install openssh-server 2>&1 | grep -q 'not offered'"
+	check "admin: app-install takes one well-formed package name" sh -c "! $A app-install 'x;reboot' >/dev/null 2>&1 && ! $A app-install gimp inkscape >/dev/null 2>&1"
 	check "admin: removes the person" sh -c "$A user-del dana remove-home >/dev/null && ! getent passwd dana >/dev/null"
 }
 cp -a /etc /tmp/etc.test

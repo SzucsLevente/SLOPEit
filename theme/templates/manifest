@@ -14,3 +14,5 @@ qt6ct.conf.in           ~/.config/qt6ct/qt6ct.conf                managed
 foot-colors.ini.in      ~/.config/foot/strata-colors.ini          replace
 foot.ini.in             ~/.config/foot/foot.ini                   managed
 tokens.env.in           ~/.local/state/strata/theme.env           replace
+mpv.conf.in             ~/.config/mpv/mpv.conf                   managed
+mpv-osc.conf.in         ~/.config/mpv/script-opts/osc.conf       managed

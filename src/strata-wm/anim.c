@@ -213,6 +213,11 @@ void tier_init(struct server *s)
 		enum tier t = s->probe.tier;
 		char reason[220];
 		snprintf(reason, sizeof reason, "auto: %s", s->probe.reason);
+		/* DESIGN.md §7: on battery at 20 % or less, at most LITE. */
+		if (s->battery_low && t == TIER_FULL) {
+			t = TIER_LITE;
+			snprintf(reason, sizeof reason, "auto: battery low (%s)", s->probe.reason);
+		}
 		tier_set(s, t, reason);
 	} else {
 		enum tier t = m == STRATA_VISUAL_FULL ? TIER_FULL : m == STRATA_VISUAL_LITE ? TIER_LITE : TIER_STILL;

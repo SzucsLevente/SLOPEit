@@ -59,7 +59,16 @@ static void inst_done(int status, const char *out, gpointer d)
 	g_free(in);
 }
 
+static void install_with(const char *verb, const char *title, const char *const *packages,
+			 void (*done)(gboolean, gpointer), gpointer data);
+
 void install_packages(const char *title, const char *const *packages, void (*done)(gboolean, gpointer), gpointer data)
+{
+	install_with("apt-install", title, packages, done, data);
+}
+
+static void install_with(const char *verb, const char *title, const char *const *packages,
+			 void (*done)(gboolean, gpointer), gpointer data)
 {
 	struct inst *in = g_new0(struct inst, 1);
 	in->done = done;
@@ -78,7 +87,7 @@ void install_packages(const char *title, const char *const *packages, void (*don
 	gtk_progress_bar_set_text(GTK_PROGRESS_BAR(in->bar), "downloading…");
 	gtk_widget_show_all(in->dialog);
 	GPtrArray *args = g_ptr_array_new();
-	g_ptr_array_add(args, "apt-install");
+	g_ptr_array_add(args, (gpointer)verb);
 	for (int i = 0; packages[i]; i++)
 		g_ptr_array_add(args, (gpointer)packages[i]);
 	g_ptr_array_add(args, NULL);
@@ -279,10 +288,217 @@ static gboolean flathub_set(GtkSwitch *sw, gboolean on, gpointer d)
 	return TRUE;
 }
 
+/* ------------------------------------------------ search (AppStream) */
+/* appstreamcli searches Debian's catalogue of desktop applications (DEP-11,
+ * fetched by apt once the appstream package is installed). One search is
+ * one short process; nothing stays running. */
+
+static GtkWidget *find_entry, *find_box;
+static guint find_timer;
+static GCancellable *find_cancel;
+
+struct app_hit {
+	char *id, *name, *summary, *pkg;
+};
+
+static void hit_free(gpointer p)
+{
+	struct app_hit *h = p;
+	g_free(h->id);
+	g_free(h->name);
+	g_free(h->summary);
+	g_free(h->pkg);
+	g_free(h);
+}
+
+static void find_installed(gboolean ok, gpointer d)
+{
+	(void)d;
+	if (ok)
+		toast("Installed: the program is in the lens now");
+	g_signal_emit_by_name(find_entry, "activate");
+}
+
+static void find_install_clicked(GtkButton *b, gpointer d)
+{
+	(void)d;
+	const char *pkg = g_object_get_data(G_OBJECT(b), "strata-package");
+	const char *name = g_object_get_data(G_OBJECT(b), "strata-name");
+	const char *pk[] = { pkg, NULL };
+	install_with("app-install", name, pk, find_installed, NULL);
+}
+
+/* Blocks separated by "---"; lines "Key: value". Only desktop applications. */
+static GPtrArray *parse_hits(const char *out)
+{
+	GPtrArray *hits = g_ptr_array_new_with_free_func(hit_free);
+	GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
+	char **blocks = g_strsplit(out ? out : "", "\n---", 0);
+	for (int b = 0; blocks[b] && hits->len < 15; b++) {
+		struct app_hit h = { 0 };
+		gboolean app = FALSE;
+		char **lines = g_strsplit(blocks[b], "\n", 0);
+		for (int i = 0; lines[i]; i++) {
+			char *l = lines[i];
+			if (g_str_has_prefix(l, "Identifier: ")) {
+				app = strstr(l, "[desktop-application]") != NULL;
+				h.id = g_strndup(l + 12, strcspn(l + 12, " "));
+			} else if (g_str_has_prefix(l, "Name: ") && !h.name) {
+				h.name = g_strdup(l + 6);
+			} else if (g_str_has_prefix(l, "Summary: ") && !h.summary) {
+				h.summary = g_strdup(l + 9);
+			} else if (g_str_has_prefix(l, "Package: ") && !h.pkg) {
+				h.pkg = g_strdup(g_strstrip(l + 9));
+			}
+		}
+		g_strfreev(lines);
+		if (app && h.name && h.pkg && !g_hash_table_contains(seen, h.pkg)) {
+			struct app_hit *n = g_new(struct app_hit, 1);
+			*n = h;
+			g_ptr_array_add(hits, n);
+			g_hash_table_add(seen, n->pkg);
+		} else {
+			g_free(h.id);
+			g_free(h.name);
+			g_free(h.summary);
+			g_free(h.pkg);
+		}
+	}
+	g_strfreev(blocks);
+	g_hash_table_destroy(seen);
+	return hits;
+}
+
+static gboolean have_catalogue(void)
+{
+	GDir *d = g_dir_open("/var/lib/apt/lists", 0, NULL);
+	gboolean found = FALSE;
+	const char *n;
+	while (d && !found && (n = g_dir_read_name(d)))
+		found = strstr(n, "_dep11_Components-") != NULL;
+	if (d)
+		g_dir_close(d);
+	return found;
+}
+
+static void catalogue_done(int status, const char *out, gpointer d)
+{
+	(void)out; (void)d;
+	toast(status == 0 ? "Catalogue downloaded" : "Could not download the catalogue");
+	g_signal_emit_by_name(find_entry, "activate");
+}
+
+static void catalogue_clicked(GtkButton *b, gpointer d)
+{
+	(void)b; (void)d;
+	const char *args[] = { "apt-update", NULL };
+	admin_run(args, NULL, NULL, catalogue_done, NULL);
+}
+
+static void find_done(GObject *src, GAsyncResult *res, gpointer d)
+{
+	(void)d;
+	char *out = NULL;
+	GError *err = NULL;
+	if (!g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &out, NULL, &err)) {
+		gboolean cancelled = g_error_matches(err, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+		g_error_free(err);
+		if (cancelled)
+			return;
+	}
+	box_clear(find_box);
+	GPtrArray *hits = parse_hits(out);
+	for (guint i = 0; i < hits->len; i++) {
+		struct app_hit *h = hits->pdata[i];
+		gboolean have = installed(h->pkg);
+		GtkWidget *w;
+		if (have) {
+			w = gtk_label_new("installed");
+			gtk_style_context_add_class(gtk_widget_get_style_context(w), "dim-label");
+		} else {
+			w = gtk_button_new_with_label("Install");
+			g_object_set_data_full(G_OBJECT(w), "strata-package", g_strdup(h->pkg), g_free);
+			g_object_set_data_full(G_OBJECT(w), "strata-name", g_strdup(h->name), g_free);
+			g_signal_connect(w, "clicked", G_CALLBACK(find_install_clicked), NULL);
+		}
+		char *sub = g_strdup_printf("%s  ·  %s", h->summary ? h->summary : "", h->pkg);
+		row_new(find_box, h->name, sub, w);
+		g_free(sub);
+	}
+	if (!hits->len) {
+		if (!have_catalogue()) {
+			row_button(find_box, "No catalogue yet", "The list of programs comes with the package lists (about 10 MB).",
+				   "Download", catalogue_clicked, NULL);
+		} else {
+			note_new(find_box, "Nothing found. Try a simpler word: “photo”, “office”, “chess”.");
+		}
+	}
+	g_ptr_array_free(hits, TRUE);
+	g_free(out);
+	gtk_widget_show_all(find_box);
+}
+
+static gboolean find_run(gpointer d)
+{
+	(void)d;
+	find_timer = 0;
+	const char *q = gtk_entry_get_text(GTK_ENTRY(find_entry));
+	if (find_cancel) {
+		g_cancellable_cancel(find_cancel);
+		g_clear_object(&find_cancel);
+	}
+	if (strlen(q) < 2) {
+		box_clear(find_box);
+		return G_SOURCE_REMOVE;
+	}
+	if (!program_exists("appstreamcli")) {
+		box_clear(find_box);
+		note_new(find_box, "Searching needs the appstream package.");
+		gtk_widget_show_all(find_box);
+		return G_SOURCE_REMOVE;
+	}
+	GError *err = NULL;
+	GSubprocess *sp = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &err,
+					   "appstreamcli", "search", "--no-color", q, NULL);
+	if (!sp) {
+		g_error_free(err);
+		return G_SOURCE_REMOVE;
+	}
+	find_cancel = g_cancellable_new();
+	g_subprocess_communicate_utf8_async(sp, NULL, find_cancel, find_done, NULL);
+	g_object_unref(sp);
+	return G_SOURCE_REMOVE;
+}
+
+static void find_changed(GtkEditable *e, gpointer d)
+{
+	(void)e; (void)d;
+	if (find_timer)
+		g_source_remove(find_timer);
+	find_timer = g_timeout_add(400, find_run, NULL);
+}
+
+static void find_activate(GtkEntry *e, gpointer d)
+{
+	(void)e; (void)d;
+	if (find_timer)
+		g_source_remove(find_timer);
+	find_timer = 0;
+	find_run(NULL);
+}
+
 GtkWidget *page_software(void)
 {
-	GtkWidget *p = page_new("SOFTWARE", "Optional parts of the system and a few large programs. Everything installs from Debian.");
+	GtkWidget *p = page_new("SOFTWARE", "Find any program in Debian's catalogue, or add optional parts of the system. Everything installs from Debian.");
 	GtkWidget *col = g_object_get_data(G_OBJECT(p), "strata-column");
+	GtkWidget *s = section_new(p, "FIND A PROGRAM");
+	find_entry = gtk_search_entry_new();
+	gtk_entry_set_placeholder_text(GTK_ENTRY(find_entry), "photo editor, chess, spreadsheet…");
+	g_signal_connect(find_entry, "search-changed", G_CALLBACK(find_changed), NULL);
+	g_signal_connect(find_entry, "activate", G_CALLBACK(find_activate), NULL);
+	gtk_box_pack_start(GTK_BOX(s), find_entry, FALSE, FALSE, 4);
+	find_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_box_pack_start(GTK_BOX(s), find_box, FALSE, FALSE, 0);
 	soft_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_box_pack_start(GTK_BOX(col), soft_box, FALSE, FALSE, 0);
 	search_add("Install programs", "software apps firefox libreoffice gimp flatpak", soft_box);

@@ -269,6 +269,21 @@ struct server {
 	int idle_inhibitors;
 	char socket[64];
 	int cursor_size;
+	bool battery_low;              /* the shell reports: discharging at 20 % or less */
+	/* Accessibility (input.c): [accessibility] sticky-keys, slow-keys. */
+	struct {
+		bool sticky, slow;
+		int slow_delay_ms;
+		uint32_t latched, locked;    /* xkb masks set by sticky keys */
+		uint32_t held;               /* sticky modifier currently down */
+		bool other;                  /* another key went down while it was held */
+		int shift_taps;              /* five Shift taps toggle sticky keys */
+		uint64_t shift_tap_ms;
+		struct wl_event_source *slow_timer;
+		struct wlr_keyboard *slow_kb;
+		uint32_t slow_keycode;       /* evdev code of the key waiting, 0 = none */
+		bool slow_accepted[256];     /* pressed long enough: forward its release */
+	} a11y;
 	struct wl_list pointers;        /* struct pointer_dev */
 	bool greeter;                  /* --greeter: login screen only, no bindings or shell */
 	pid_t greeter_pid;
@@ -357,6 +372,8 @@ enum ridge_part ridge_hit(struct view *v, double x, double y);
 /* input.c */
 void input_init(struct server *s);
 void input_apply_keyboard_config(struct server *s);
+void a11y_set_sticky(struct server *s, bool on, bool announce);
+void input_apply_a11y_config(struct server *s);
 void seat_focus_surface(struct server *s, struct wlr_surface *surface);
 void cursor_begin_grab(struct server *s, struct view *v, enum cursor_mode mode, uint32_t edges);
 void cursor_refocus(struct server *s);

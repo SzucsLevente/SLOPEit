@@ -168,6 +168,26 @@ static void draw(struct sui_surface *s, struct sd_canvas *c)
 		sd_fill(c, col_alpha(STRATA_COLOR_ACCENT, 0.35), 0, scaled(c, yb), fw, scaled(c, ih));
 		sd_icon(c, SD_ICON_BRIGHTNESS, (W - icon) / 2, scaled(c, yb + (ih - 14) / 2.0), icon, sw, text, 0);
 	}
+	if (shell->sticky[0]) {
+		/* Sticky keys: S C A, accent when latched for the next key,
+		 * underlined when locked, faint otherwise. */
+		yb -= ih;
+		static const char *const letter[] = { "S", "C", "A" }, *const name[] = { "shift", "ctrl", "alt" };
+		const char *semi = strchr(shell->sticky, ';');
+		size_t latched_len = semi ? (size_t)(semi - shell->sticky) : strlen(shell->sticky);
+		int lw = sd_text_width(mono, "S"), gap = scaled(c, 2);
+		int total = 3 * lw + 2 * gap, x = (W - total) / 2;
+		for (int i = 0; i < 3; i++) {
+			char *hit = strstr(shell->sticky, name[i]);
+			bool latched = hit && (size_t)(hit - shell->sticky) < latched_len;
+			bool locked = hit && !latched;
+			uint32_t lc = latched ? accent : locked ? text : col(STRATA_COLOR_FAINT);
+			sd_text(c, mono, x, sd_baseline(mono, scaled(c, yb), scaled(c, ih)), lc, letter[i], W);
+			if (locked)
+				sd_fill(c, text, x, scaled(c, yb + ih - 6), lw, c->scale);
+			x += lw + gap;
+		}
+	}
 	if (shell->net.state > 0) {
 		yb -= ih;
 		uint32_t nc = shell->net.state == 1 ? crit : shell->net.state == 2 ? warn : muted;

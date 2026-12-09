@@ -9,6 +9,7 @@
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <libudev.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,14 @@ void battery_refresh(void)
 		rate = read_long(p, "current_now", -1);
 	}
 	shell->battery.minutes = (now > 0 && rate > 0 && !strcmp(status, "Discharging")) ? (int)(now * 60 / rate) : 0;
+	/* Tell the compositor when the battery runs low, so AUTO stays at LITE
+	 * at most (DESIGN.md §7). Only transitions are sent. */
+	static int reported = -1;
+	int low = !strcmp(status, "Discharging") && shell->battery.percent <= 20;
+	if (low != reported && shell->mgr) {
+		reported = low;
+		shell_action("battery-low", low ? "on" : "off");
+	}
 	/* Discharging: re-read once a minute; otherwise udev events are enough. */
 	if (!strcmp(status, "Discharging") && !battery_timer)
 		battery_timer = g_timeout_add_seconds(60, battery_tick, NULL);
@@ -424,6 +433,181 @@ void clock_start(void)
 	shell->clock_timer = g_timeout_add((guint)(ms > 0 ? ms : 1000), clock_tick, NULL);
 }
 
+/* -------------------------------------------------------------- bluetooth */
+/* BlueZ is optional (Settings › Software installs it). The shell watches for
+ * its bus name without starting it, so systems without Bluetooth pay nothing. */
+
+static guint bt_sub, bt_timer;
+
+static void bt_objects(GObject *src, GAsyncResult *res, gpointer data)
+{
+	(void)data;
+	GVariant *v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, NULL);
+	shell->bt.present = false;
+	shell->bt.powered = false;
+	shell->bt.connected = 0;
+	shell->bt.device[0] = '\0';
+	if (v) {
+		GVariantIter *objs, *ifaces;
+		const char *path, *iface;
+		GVariant *props;
+		g_variant_get(v, "(a{oa{sa{sv}}})", &objs);
+		while (g_variant_iter_next(objs, "{&oa{sa{sv}}}", &path, &ifaces)) {
+			while (g_variant_iter_next(ifaces, "{&s@a{sv}}", &iface, &props)) {
+				gboolean b = FALSE;
+				const char *name = NULL;
+				if (!strcmp(iface, "org.bluez.Adapter1") && !shell->bt.present) {
+					shell->bt.present = true;
+					g_strlcpy(shell->bt.adapter, path, sizeof shell->bt.adapter);
+					if (g_variant_lookup(props, "Powered", "b", &b))
+						shell->bt.powered = b;
+				} else if (!strcmp(iface, "org.bluez.Device1") &&
+					   g_variant_lookup(props, "Connected", "b", &b) && b) {
+					if (!shell->bt.connected++ && g_variant_lookup(props, "Alias", "&s", &name))
+						g_strlcpy(shell->bt.device, name, sizeof shell->bt.device);
+				}
+				g_variant_unref(props);
+			}
+			g_variant_iter_free(ifaces);
+		}
+		g_variant_iter_free(objs);
+		g_variant_unref(v);
+	}
+	system_update();
+}
+
+static gboolean bt_refresh(gpointer data)
+{
+	(void)data;
+	bt_timer = 0;
+	g_dbus_connection_call(shell->system_bus, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager",
+			       "GetManagedObjects", NULL, G_VARIANT_TYPE("(a{oa{sa{sv}}})"),
+			       G_DBUS_CALL_FLAGS_NO_AUTO_START, 5000, NULL, bt_objects, NULL);
+	return G_SOURCE_REMOVE;
+}
+
+static void bt_signal(GDBusConnection *c, const char *sender, const char *path, const char *iface,
+		      const char *sig, GVariant *params, gpointer data)
+{
+	(void)c; (void)sender; (void)path; (void)iface; (void)sig; (void)params; (void)data;
+	/* Discovery produces a stream of RSSI updates; coalesce them. */
+	if (!bt_timer)
+		bt_timer = g_timeout_add(300, bt_refresh, NULL);
+}
+
+static void bt_appeared(GDBusConnection *c, const char *name, const char *owner, gpointer data)
+{
+	(void)name; (void)data;
+	if (!bt_sub)
+		bt_sub = g_dbus_connection_signal_subscribe(c, owner, NULL, NULL, NULL, NULL,
+							    G_DBUS_SIGNAL_FLAGS_NONE, bt_signal, NULL, NULL);
+	bt_refresh(NULL);
+}
+
+static void bt_vanished(GDBusConnection *c, const char *name, gpointer data)
+{
+	(void)name; (void)data;
+	if (bt_sub) {
+		g_dbus_connection_signal_unsubscribe(c, bt_sub);
+		bt_sub = 0;
+	}
+	shell->bt.present = false;
+	system_update();
+}
+
+static void bt_set_done(GObject *src, GAsyncResult *res, gpointer data)
+{
+	(void)data;
+	GError *err = NULL;
+	GVariant *v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+	if (v) {
+		g_variant_unref(v);
+	} else {
+		/* Usually org.bluez.Error.Blocked: a hardware switch or rfkill. */
+		notify_local("Bluetooth", "Bluetooth could not be switched",
+			     strstr(err->message, "Blocked") ? "it is blocked by a hardware switch or airplane mode"
+							     : err->message, 1);
+		g_error_free(err);
+	}
+	bt_refresh(NULL);
+}
+
+void bluetooth_power(bool on)
+{
+	if (!shell->bt.present)
+		return;
+	g_dbus_connection_call(shell->system_bus, "org.bluez", shell->bt.adapter, "org.freedesktop.DBus.Properties", "Set",
+			       g_variant_new("(ssv)", "org.bluez.Adapter1", "Powered", g_variant_new_boolean(on)),
+			       NULL, G_DBUS_CALL_FLAGS_NONE, 10000, NULL, bt_set_done, NULL);
+}
+
+/* ------------------------------------------------------------ night light */
+/* [display] night-light, night-light-from/-to (HH:MM), night-light-temperature.
+ * wlsunset does the work through wlr-gamma-control; it sleeps between its
+ * transitions, so the cost is one small idle process while enabled. */
+
+static GPid sunset_pid;
+static char sunset_args[96];
+
+static void sunset_exited(GPid pid, int status, gpointer data)
+{
+	(void)status; (void)data;
+	g_spawn_close_pid(pid);
+	if (pid == sunset_pid)
+		sunset_pid = 0;
+}
+
+static bool valid_hhmm(const char *t)
+{
+	int h, m;
+	return t && strlen(t) == 5 && sscanf(t, "%2d:%2d", &h, &m) == 2 && h >= 0 && h < 24 && m >= 0 && m < 60;
+}
+
+void nightlight_apply(void)
+{
+	const struct strata_config *c = &shell->cfg;
+	bool on = strata_parse_bool(strata_config_get(c, "display", "night-light", NULL), false);
+	const char *from = strata_config_get(c, "display", "night-light-from", "20:00");
+	const char *to = strata_config_get(c, "display", "night-light-to", "07:00");
+	int temp = strata_parse_int(strata_config_get(c, "display", "night-light-temperature", NULL), 4000, 2500, 6000);
+	if (!valid_hhmm(from))
+		from = "20:00";
+	if (!valid_hhmm(to))
+		to = "07:00";
+	char args[96] = "";
+	if (on)
+		snprintf(args, sizeof args, "%s %s %d", from, to, temp);
+	if (!strcmp(args, sunset_args) && (sunset_pid || !on))
+		return;
+	g_strlcpy(sunset_args, args, sizeof sunset_args);
+	if (sunset_pid) {
+		kill(sunset_pid, SIGTERM); /* its gamma control goes away and the screen returns to normal */
+		sunset_pid = 0;
+	}
+	if (!on)
+		return;
+	char t[16];
+	snprintf(t, sizeof t, "%d", temp);
+	/* -d: a 30-minute fade at each end instead of a jump. */
+	char *argv[] = { "wlsunset", "-t", t, "-T", "6500", "-s", (char *)from, "-S", (char *)to, "-d", "1800", NULL };
+	GError *err = NULL;
+	if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD |
+			   G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &sunset_pid, &err)) {
+		g_message("night light: %s", err->message);
+		g_error_free(err);
+		sunset_pid = 0;
+		return;
+	}
+	g_child_watch_add(sunset_pid, sunset_exited, NULL);
+}
+
+void nightlight_stop(void)
+{
+	if (sunset_pid)
+		kill(sunset_pid, SIGTERM);
+	sunset_pid = 0;
+}
+
 /* ------------------------------------------------------------------- init */
 
 void system_providers_init(void)
@@ -444,5 +628,9 @@ void system_providers_init(void)
 		g_dbus_connection_signal_subscribe(shell->system_bus, "net.connman", NULL, NULL, NULL, NULL,
 						   G_DBUS_SIGNAL_FLAGS_NONE, connman_signal, NULL, NULL);
 		network_refresh();
+		g_bus_watch_name_on_connection(shell->system_bus, "org.bluez", G_BUS_NAME_WATCHER_FLAGS_NONE,
+					       bt_appeared, bt_vanished, NULL, NULL);
 	}
+	drives_init();
+	nightlight_apply();
 }

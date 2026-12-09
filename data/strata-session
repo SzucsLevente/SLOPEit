@@ -7,6 +7,9 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
 fi
 export XDG_CURRENT_DESKTOP=STRATA XDG_SESSION_DESKTOP=strata XDG_SESSION_TYPE=wayland
 
+# Documents, Pictures, Music ... in the home folder (no-op once they exist).
+command -v xdg-user-dirs-update >/dev/null 2>&1 && xdg-user-dirs-update
+
 # Theme GTK, Qt and foot before the first program starts. Fast, and it only
 # writes files whose content changed.
 command -v strata-themegen >/dev/null 2>&1 && strata-themegen --quiet apply

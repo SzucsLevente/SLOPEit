@@ -340,6 +340,14 @@ void action_run(struct server *s, const char *a, const char *arg)
 		if (!next || !strcmp(next, "cycle"))
 			next = cycle[(s->config.visual_mode + 1) % 4];
 		set_tier_mode(s, next);
+	} else if (!strcmp(a, "battery-low")) {
+		/* From the shell, which watches the battery. */
+		bool low = arg && !strcmp(arg, "on");
+		if (low != s->battery_low) {
+			s->battery_low = low;
+			tier_init(s);
+			ipc_state_changed(s);
+		}
 	} else if (!strcmp(a, "reduce-motion")) {
 		s->config.reduce_motion = !s->config.reduce_motion;
 		tier_init(s);
@@ -348,8 +356,13 @@ void action_run(struct server *s, const char *a, const char *arg)
 			wlr_session_change_vt(s->session, (unsigned)strata_parse_int(arg, 1, 1, 12));
 	} else if (!strcmp(a, "reload")) server_reload(s);
 	else if (!strcmp(a, "quit")) wl_display_terminate(s->display);
-	else if (!strcmp(a, "zoom") || !strcmp(a, "sticky-keys"))
-		LOG(INFO, "'%s' is not implemented yet (planned for Phase 6)", a);
+	else if (!strcmp(a, "sticky-keys"))
+		a11y_set_sticky(s, arg ? !strcmp(arg, "on") : !s->a11y.sticky, true);
+	else if (!strcmp(a, "slow-keys")) {
+		s->a11y.slow = arg ? !strcmp(arg, "on") : !s->a11y.slow;
+		ipc_send_stratum(s, "a11y-changed", s->a11y.slow ? "slow-keys on" : "slow-keys off");
+	} else if (!strcmp(a, "zoom"))
+		LOG(INFO, "the screen magnifier is not available in this release");
 	else
 		LOG(ERROR, "unknown action '%s'", a);
 }

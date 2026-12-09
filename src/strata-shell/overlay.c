@@ -219,6 +219,29 @@ static const char *rules[3][2] = {
 
 static int fr_step; /* 0..2 = rule being read */
 
+/* The live image boots with boot=live (live-boot); an installed system never does. */
+static bool live_session(void)
+{
+	char cmd[2048] = "";
+	FILE *f = fopen("/proc/cmdline", "re");
+	if (f) {
+		if (!fgets(cmd, sizeof cmd, f))
+			cmd[0] = '\0';
+		fclose(f);
+	}
+	return strstr(cmd, "boot=live") != NULL || getenv("STRATA_LIVE");
+}
+
+static void install_action(const char *action, const char *arg)
+{
+	(void)arg;
+	if (strcmp(action, "install") && strcmp(action, "default"))
+		return;
+	char *argv[] = { "strata-install", NULL };
+	if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL))
+		notify_local("STRATA", "The installer is not on this system", "", 1);
+}
+
 static void firstrun_draw(struct sui_surface *s, struct sd_canvas *c)
 {
 	int W = s->width, H = s->height;
@@ -226,7 +249,8 @@ static void firstrun_draw(struct sui_surface *s, struct sd_canvas *c)
 	sd_chamfer_fill(c, col(STRATA_COLOR_RAISE), 0, 0, c->width, c->height, scaled(c, 12));
 	sd_chamfer_outline(c, col(STRATA_COLOR_ACCENT), 0, 0, c->width, c->height, scaled(c, 12), c->scale);
 	struct fcft_font *ui = font_ui(c), *big = font_big(c, shell->theme.font_size * 2);
-	draw_section(c, scaled(c, 24), scaled(c, 14), scaled(c, W - 48), "WELCOME TO STRATA", "three rules");
+	draw_section(c, scaled(c, 24), scaled(c, 14), scaled(c, W - 48), "WELCOME TO STRATA",
+		     live_session() ? "live system · Super, type install" : "three rules");
 	int y = 50, rh = (H - 50 - 44) / 3;
 	for (int i = 0; i < 3; i++) {
 		bool cur = i == fr_step;
@@ -272,6 +296,12 @@ static void firstrun_done(void)
 	char summary[64];
 	snprintf(summary, sizeof summary, "Visual mode: %s", tiers[shell->tier >= 0 && shell->tier <= 2 ? shell->tier : 0]);
 	notify_local("STRATA", summary, shell->tier_reason[0] ? shell->tier_reason : "Change it in the system panel.", 0);
+	if (live_session()) {
+		const char *actions[] = { "default", "install", "install", "install STRATA", NULL };
+		notify_local_full("STRATA", "system-software-install", "This is the live system",
+				  "Nothing you do here is kept. Install STRATA to keep your files and settings.",
+				  actions, install_action, "");
+	}
 }
 
 static void firstrun_advance(void)

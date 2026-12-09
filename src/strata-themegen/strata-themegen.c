@@ -40,6 +40,8 @@
 static bool quiet;
 static double text_scale = 1.0;
 static bool toolkit_animations = true;
+static bool lowend; /* LITE or STILL: lighter settings for mpv and browsers */
+static bool gtk_changed;
 static int cursor_size = 24;
 
 struct buf {
@@ -145,6 +147,12 @@ static bool lookup(const struct strata_theme *t, const char *path, struct val *v
 	if (!strcmp(path, "cursor.size")) {
 		v->kind = V_NUM;
 		v->num = cursor_size;
+		return true;
+	}
+	if (!strcmp(path, "mpv.profile")) {
+		/* mpv's built-in "fast" profile: no expensive scaling or
+		 * dithering, for weak CPUs and GPUs. */
+		snprintf(v->str, sizeof v->str, "%s", lowend ? "profile=fast" : "# FULL visual mode: mpv's defaults");
 		return true;
 	}
 	if (!strcmp(path, "motion.toolkit")) {
@@ -411,6 +419,8 @@ static int run_manifest(const struct strata_theme *t, const char *render_dir)
 		else if (w > 0) {
 			say("  wrote  %s\n", render_dir ? target : dest);
 			written++;
+			if (!render_dir && strstr(dest, "gtk-3.0"))
+				gtk_changed = true;
 		} else
 			unchanged++;
 	}
@@ -516,6 +526,8 @@ int main(int argc, char **argv)
 	const char *tier = getenv("STRATA_VISUAL_TIER");
 	toolkit_animations = !cfg.reduce_motion && cfg.visual_mode != STRATA_VISUAL_STILL &&
 			     cfg.visual_mode != STRATA_VISUAL_LITE && !(tier && strcmp(tier, "full"));
+	lowend = cfg.visual_mode == STRATA_VISUAL_STILL || cfg.visual_mode == STRATA_VISUAL_LITE ||
+		 (cfg.visual_mode == STRATA_VISUAL_AUTO && tier && strcmp(tier, "full"));
 	struct strata_theme t;
 	char err[256];
 	if (strata_theme_load(&t, theme_id ? theme_id : cfg.theme, accent ? accent : cfg.accent, err, sizeof err) < 0) {
@@ -531,8 +543,18 @@ int main(int argc, char **argv)
 	}
 
 	int rc;
-	if (!strcmp(cmd, "apply"))
+	if (!strcmp(cmd, "apply")) {
 		rc = run_manifest(&t, NULL);
+		/* Running GTK 3 programs re-read ~/.config/gtk-3.0/gtk.css when the
+		 * theme name changes: name a theme that does not exist (GTK falls
+		 * back to Adwaita), then Adwaita again. */
+		if (rc == 0 && gtk_changed && getenv("DBUS_SESSION_BUS_ADDRESS") && getenv("WAYLAND_DISPLAY")) {
+			int r = system("command -v gsettings >/dev/null 2>&1 && "
+				       "gsettings set org.gnome.desktop.interface gtk-theme Strata-reload 2>/dev/null && "
+				       "gsettings set org.gnome.desktop.interface gtk-theme Adwaita 2>/dev/null");
+			(void)r; /* best effort: without gsettings, programs restyle on restart */
+		}
+	}
 	else if (!strcmp(cmd, "render") && optind + 1 < argc)
 		rc = run_manifest(&t, argv[optind + 1]);
 	else if (!strcmp(cmd, "tokens")) {

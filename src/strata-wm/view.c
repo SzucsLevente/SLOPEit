@@ -302,11 +302,75 @@ void view_map(struct view *v)
 	ipc_state_changed(s);
 }
 
+/* ------------------------------------------------------- close animation */
+
+/* The client's buffers go away with the window, so closing animates a copy:
+ * new scene buffers that hold (and lock) the same wlr_buffers, fading and
+ * dropping a few pixels, then freed. FULL only: blending a whole window every
+ * frame is the cost LITE and STILL avoid (DESIGN.md §6-7). */
+struct close_snapshot {
+	struct anim anim;
+	struct wlr_scene_tree *tree;
+	int buffers;
+};
+
+static void snapshot_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data)
+{
+	struct close_snapshot *c = data;
+	if (!sb->buffer)
+		return;
+	struct wlr_scene_buffer *copy = wlr_scene_buffer_create(c->tree, sb->buffer);
+	if (!copy)
+		return;
+	wlr_scene_buffer_set_dest_size(copy, sb->dst_width, sb->dst_height);
+	wlr_scene_buffer_set_source_box(copy, &sb->src_box);
+	wlr_scene_buffer_set_transform(copy, sb->transform);
+	wlr_scene_node_set_position(&copy->node, sx, sy);
+	c->buffers++;
+}
+
+static void close_step(struct anim *a, double t)
+{
+	struct close_snapshot *c = a->data;
+	struct wlr_scene_node *n;
+	wl_list_for_each(n, &c->tree->children, link)
+		if (n->type == WLR_SCENE_NODE_BUFFER)
+			wlr_scene_buffer_set_opacity(wlr_scene_buffer_from_node(n), (float)(1.0 - t));
+	wlr_scene_node_set_position(&c->tree->node, 0, (int)(t * 16));
+}
+
+static void close_done(struct anim *a)
+{
+	struct close_snapshot *c = a->data;
+	wlr_scene_node_destroy(&c->tree->node);
+	free(c);
+}
+
+static void close_animate(struct view *v)
+{
+	struct server *s = v->server;
+	int ms = tier_duration(s, s->theme.motion.window_close);
+	struct output *o = output_showing_level(s, v->level);
+	if (ms <= 0 || s->tier != TIER_FULL || !o || v->fullscreen || !v->tree->node.parent)
+		return;
+	struct close_snapshot *c = calloc(1, sizeof *c);
+	c->tree = wlr_scene_tree_create(v->tree->node.parent);
+	wlr_scene_node_place_above(&c->tree->node, &v->tree->node);
+	wlr_scene_node_for_each_buffer(&v->tree->node, snapshot_buffer, c);
+	if (c->buffers == 0) {
+		wlr_scene_node_destroy(&c->tree->node);
+		free(c);
+		return;
+	}
+	anim_start(s, &c->anim, ms, EASE_ACCEL, close_step, close_done, c);
+}
+
 void view_unmap(struct view *v)
 {
 	struct server *s = v->server;
 	if (!v->mapped)
 		return;
+	close_animate(v);
 	anim_cancel(s, &v->open_anim);
 	v->open_progress = 1.0;
 	if (s->switcher.active)
@@ -581,13 +645,15 @@ static void new_xdg_toplevel(struct wl_listener *l, void *data)
 	struct view *v = calloc(1, sizeof *v);
 	v->xdg = t;
 	view_init_common(v, s, VIEW_XDG, &xdg_impl);
+	/* Our unmap listener goes first: the close animation snapshots the
+	 * window's buffers before the scene hides them. */
+	v->unmap.notify = xdg_unmap;
+	wl_signal_add(&t->base->surface->events.unmap, &v->unmap);
 	v->content = wlr_scene_xdg_surface_create(v->tree, t->base);
 	t->base->data = v->content; /* parent tree for its popups */
 
 	v->map.notify = xdg_map;
 	wl_signal_add(&t->base->surface->events.map, &v->map);
-	v->unmap.notify = xdg_unmap;
-	wl_signal_add(&t->base->surface->events.unmap, &v->unmap);
 	v->commit.notify = xdg_commit;
 	wl_signal_add(&t->base->surface->events.commit, &v->commit);
 	v->destroy.notify = xdg_destroy;

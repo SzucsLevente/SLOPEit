@@ -29,7 +29,7 @@ set -euo pipefail
 load_conf
 init_epoch
 
-KEYRING="" KERNEL_DIR="" KEEP_WORK=0
+KEYRING="" KERNEL_DIR="" KEEP_WORK=0 EXTRA_PACKAGES="" NAME_SUFFIX=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--arch) ARCH=$2; shift 2 ;;
@@ -41,6 +41,10 @@ while [ $# -gt 0 ]; do
 		--out) OUT_DIR=$2; shift 2 ;;
 		--work) WORK_DIR=$2; shift 2 ;;
 		--keep-work) KEEP_WORK=1; shift ;;
+		# Measurement builds: more packages (comma separated) and a name
+		# suffix, e.g. --extra-packages firefox-esr,evince --suffix measure
+		--extra-packages) EXTRA_PACKAGES=$2; shift 2 ;;
+		--suffix) NAME_SUFFIX=-$2; shift 2 ;;
 		-h|--help) sed -n '3,24p' "$0"; exit 0 ;;
 		*) die "unknown option: $1 (see --help)" ;;
 	esac
@@ -82,7 +86,7 @@ else
 fi
 
 if [ "$VARIANT" = free ]; then COMPONENTS=$COMPONENTS_FREE; else COMPONENTS=$COMPONENTS_NONFREE; fi
-ISO_BASENAME="strata-${STRATA_VERSION}-${ARCH}-${VARIANT}"
+ISO_BASENAME="strata-${STRATA_VERSION}-${ARCH}-${VARIANT}${NAME_SUFFIX}"
 BUILD_ID="strata-${STRATA_VERSION}-${ARCH}-${VARIANT}-${SOURCE_DATE_EPOCH}"
 ROOTFS=$WORK_DIR/rootfs-$ARCH-$VARIANT
 STAGING=$WORK_DIR/iso-$ARCH-$VARIANT
@@ -102,9 +106,11 @@ fi
 # ---------------------------------------------------------------------------
 log "2/6 package selection"
 lists=("$STRATA_ROOT/build/packages/base.list" "$STRATA_ROOT/build/packages/live.list"
-       "$STRATA_ROOT/build/packages/firmware-free.list" "$STRATA_ROOT/build/packages/desktop.list")
+       "$STRATA_ROOT/build/packages/firmware-free.list" "$STRATA_ROOT/build/packages/desktop.list"
+       "$STRATA_ROOT/build/packages/apps.list")
 [ "$VARIANT" = standard ] && lists+=("$STRATA_ROOT/build/packages/firmware-nonfree.list")
-packages=$(for l in "${lists[@]}"; do read_list "$l" "$ARCH"; done | sort -u | paste -sd, -)
+packages=$( (for l in "${lists[@]}"; do read_list "$l" "$ARCH"; done; tr ',' '\n' <<< "$EXTRA_PACKAGES" | grep -v '^$') |
+	sort -u | paste -sd, -)
 log "$(tr ',' '\n' <<< "$packages" | wc -l) packages requested"
 
 if [ -n "$SNAPSHOT" ]; then

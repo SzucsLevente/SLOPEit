@@ -6,6 +6,7 @@
 #include <string.h>
 #include <wlr/backend/libinput.h>
 #include <wlr/backend/session.h>
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
@@ -79,6 +80,161 @@ void input_apply_keyboard_config(struct server *s)
 	struct keyboard *k;
 	wl_list_for_each(k, &s->keyboards, link)
 		keyboard_configure(s, k->wlr);
+	input_apply_a11y_config(s);
+}
+
+/* [accessibility] sticky-keys, slow-keys, slow-keys-delay: at start and on reload. */
+void input_apply_a11y_config(struct server *s)
+{
+	bool sticky = strata_parse_bool(strata_config_get(&s->config, "accessibility", "sticky-keys", NULL), false);
+	s->a11y.slow = strata_parse_bool(strata_config_get(&s->config, "accessibility", "slow-keys", NULL), false);
+	s->a11y.slow_delay_ms = strata_parse_int(strata_config_get(&s->config, "accessibility", "slow-keys-delay", NULL),
+						 300, 100, 1500);
+	if (sticky != s->a11y.sticky)
+		a11y_set_sticky(s, sticky, false);
+}
+
+/* ------------------------------------------------------ sticky keys
+ *
+ * Shift, Ctrl and Alt pressed and released alone are latched for the next
+ * key; the same modifier twice locks it, a third time releases it. Super is
+ * left alone: tapping it opens the lens, and every Super shortcut is also an
+ * action the lens can run by name. Latches are applied to the keyboard's xkb
+ * state, so applications and the compositor's bindings both see them. */
+
+static bool is_modifier_sym(xkb_keysym_t sym)
+{
+	return (sym >= XKB_KEY_Shift_L && sym <= XKB_KEY_Hyper_R) ||
+	       (sym >= XKB_KEY_ISO_Lock && sym <= XKB_KEY_ISO_Level5_Lock) ||
+	       sym == XKB_KEY_Mode_switch || sym == XKB_KEY_Num_Lock;
+}
+
+static uint32_t sticky_mask(struct wlr_keyboard *kb, xkb_keysym_t sym)
+{
+	const char *name = NULL;
+	if (sym == XKB_KEY_Shift_L || sym == XKB_KEY_Shift_R)
+		name = XKB_MOD_NAME_SHIFT;
+	else if (sym == XKB_KEY_Control_L || sym == XKB_KEY_Control_R)
+		name = XKB_MOD_NAME_CTRL;
+	else if (sym == XKB_KEY_Alt_L || sym == XKB_KEY_Alt_R || sym == XKB_KEY_Meta_L || sym == XKB_KEY_Meta_R)
+		name = XKB_MOD_NAME_ALT;
+	if (!name || !kb->keymap)
+		return 0;
+	xkb_mod_index_t i = xkb_keymap_mod_get_index(kb->keymap, name);
+	return i == XKB_MOD_INVALID ? 0 : 1u << i;
+}
+
+static void sticky_report(struct server *s, struct wlr_keyboard *kb)
+{
+	/* "shift,ctrl;alt": latched before the semicolon, locked after. */
+	char out[64] = "";
+	static const char *const names[] = { XKB_MOD_NAME_SHIFT, XKB_MOD_NAME_CTRL, XKB_MOD_NAME_ALT };
+	static const char *const shown[] = { "shift", "ctrl", "alt" };
+	for (int part = 0; part < 2; part++) {
+		uint32_t m = part ? s->a11y.locked : s->a11y.latched;
+		bool first = true;
+		for (int i = 0; i < 3 && kb && kb->keymap; i++) {
+			xkb_mod_index_t idx = xkb_keymap_mod_get_index(kb->keymap, names[i]);
+			if (idx != XKB_MOD_INVALID && (m & (1u << idx))) {
+				if (!first)
+					strncat(out, ",", sizeof out - strlen(out) - 1);
+				strncat(out, shown[i], sizeof out - strlen(out) - 1);
+				first = false;
+			}
+		}
+		if (!part)
+			strncat(out, ";", sizeof out - strlen(out) - 1);
+	}
+	ipc_send_stratum(s, "sticky-mods", s->a11y.sticky ? out : NULL);
+}
+
+static void sticky_apply(struct server *s, struct wlr_keyboard *kb)
+{
+	if (!kb)
+		return;
+	uint32_t all = sticky_mask(kb, XKB_KEY_Shift_L) | sticky_mask(kb, XKB_KEY_Control_L) | sticky_mask(kb, XKB_KEY_Alt_L);
+	uint32_t locked = (kb->modifiers.locked & ~all) | s->a11y.locked;
+	wlr_keyboard_notify_modifiers(kb, kb->modifiers.depressed, s->a11y.latched, locked, kb->modifiers.group);
+	sticky_report(s, kb);
+}
+
+void a11y_set_sticky(struct server *s, bool on, bool announce)
+{
+	s->a11y.sticky = on;
+	s->a11y.latched = s->a11y.locked = s->a11y.held = 0;
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+	if (kb)
+		sticky_apply(s, kb);
+	else
+		ipc_send_stratum(s, "sticky-mods", on ? ";" : NULL);
+	if (announce)
+		ipc_send_stratum(s, "a11y-changed", on ? "sticky-keys on" : "sticky-keys off");
+	LOG(INFO, "sticky keys %s", on ? "on" : "off");
+}
+
+/* Called for every key before anything else sees it. */
+static void sticky_key(struct server *s, struct wlr_keyboard *kb, uint32_t keycode, bool pressed)
+{
+	const xkb_keysym_t *syms;
+	xkb_layout_index_t layout = xkb_state_key_get_layout(kb->xkb_state, keycode);
+	int n = xkb_keymap_key_get_syms_by_level(kb->keymap, keycode, layout, 0, &syms);
+	xkb_keysym_t sym = n > 0 ? syms[0] : XKB_KEY_NoSymbol;
+	uint32_t m = sticky_mask(kb, sym);
+
+	/* Five Shift taps in a row (each within 1.5 s) toggle sticky keys, the
+	 * usual way in for someone who cannot hold two keys at once. */
+	if (pressed) {
+		bool shift = sym == XKB_KEY_Shift_L || sym == XKB_KEY_Shift_R;
+		uint64_t t = now_ms();
+		if (shift && t - s->a11y.shift_tap_ms < 1500)
+			s->a11y.shift_taps++;
+		else
+			s->a11y.shift_taps = shift ? 1 : 0;
+		s->a11y.shift_tap_ms = t;
+		if (s->a11y.shift_taps >= 5) {
+			s->a11y.shift_taps = 0;
+			a11y_set_sticky(s, !s->a11y.sticky, true);
+			return;
+		}
+	}
+	if (!s->a11y.sticky)
+		return;
+	if (pressed) {
+		if (m) {
+			s->a11y.held = m;
+			s->a11y.other = false;
+		} else {
+			s->a11y.other = true;
+		}
+		return;
+	}
+	if (m && m == s->a11y.held) {
+		s->a11y.held = 0;
+		if (s->a11y.other)
+			return; /* used as an ordinary chord */
+		if (s->a11y.locked & m)
+			s->a11y.locked &= ~m;
+		else if (s->a11y.latched & m) {
+			s->a11y.latched &= ~m;
+			s->a11y.locked |= m;
+		} else
+			s->a11y.latched |= m;
+		sticky_apply(s, kb);
+	}
+}
+
+/* After a non-modifier key went through with the latches, drop them. */
+static void sticky_consume(struct server *s, struct wlr_keyboard *kb, uint32_t keycode)
+{
+	if (!s->a11y.sticky || !s->a11y.latched)
+		return;
+	const xkb_keysym_t *syms;
+	xkb_layout_index_t layout = xkb_state_key_get_layout(kb->xkb_state, keycode);
+	int n = xkb_keymap_key_get_syms_by_level(kb->keymap, keycode, layout, 0, &syms);
+	if (n > 0 && (sticky_mask(kb, syms[0]) || is_modifier_sym(syms[0])))
+		return;
+	s->a11y.latched = 0;
+	sticky_apply(s, kb);
 }
 
 static void keyboard_modifiers(struct wl_listener *l, void *data)
@@ -165,18 +321,93 @@ static bool handle_compositor_keys(struct server *s, struct keyboard *k, uint32_
 	return false;
 }
 
+static void deliver_key(struct server *s, struct keyboard *k, uint32_t time, uint32_t evcode, bool pressed)
+{
+	uint32_t keycode = evcode + 8;
+	/* Latches belong to the seat: one set on the laptop keyboard applies to
+	 * a key typed on a USB keyboard. */
+	if (s->a11y.sticky && pressed && (k->wlr->modifiers.latched != s->a11y.latched ||
+					  (k->wlr->modifiers.locked & s->a11y.locked) != s->a11y.locked))
+		sticky_apply(s, k->wlr);
+	bool handled = handle_compositor_keys(s, k, keycode, pressed);
+	if (!handled) {
+		wlr_seat_set_keyboard(s->seat, k->wlr);
+		wlr_seat_keyboard_notify_key(s->seat, time, evcode,
+			pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+	}
+	if (pressed)
+		sticky_consume(s, k->wlr, keycode);
+}
+
+/* ------------------------------------------------------ slow keys
+ *
+ * A key counts only after it has been held for slow-keys-delay; shorter
+ * presses (a tremor, a brushed key) are dropped. Modifiers are exempt: alone
+ * they type nothing, and the key they modify is what gets the delay. */
+
+static struct keyboard *keyboard_of(struct server *s, struct wlr_keyboard *wkb)
+{
+	struct keyboard *k;
+	wl_list_for_each(k, &s->keyboards, link)
+		if (k->wlr == wkb)
+			return k;
+	return NULL;
+}
+
+static int slow_fire(void *data)
+{
+	struct server *s = data;
+	struct keyboard *k = keyboard_of(s, s->a11y.slow_kb);
+	uint32_t code = s->a11y.slow_keycode;
+	s->a11y.slow_keycode = 0;
+	if (k && code) {
+		if (code < 256)
+			s->a11y.slow_accepted[code] = true;
+		deliver_key(s, k, (uint32_t)now_ms(), code, true);
+	}
+	return 0;
+}
+
+static bool slow_filter(struct server *s, struct keyboard *k, uint32_t evcode, bool pressed)
+{
+	if (!s->a11y.slow || s->lock.locked)
+		return false;
+	const xkb_keysym_t *syms;
+	xkb_layout_index_t layout = xkb_state_key_get_layout(k->wlr->xkb_state, evcode + 8);
+	int n = xkb_keymap_key_get_syms_by_level(k->wlr->keymap, evcode + 8, layout, 0, &syms);
+	if (n > 0 && is_modifier_sym(syms[0]))
+		return false;
+	if (pressed) {
+		if (!s->a11y.slow_timer)
+			s->a11y.slow_timer = wl_event_loop_add_timer(s->loop, slow_fire, s);
+		s->a11y.slow_kb = k->wlr;      /* a newer key replaces one still waiting */
+		s->a11y.slow_keycode = evcode;
+		wl_event_source_timer_update(s->a11y.slow_timer, s->a11y.slow_delay_ms);
+		return true;
+	}
+	if (s->a11y.slow_keycode == evcode) { /* released too soon: never happened */
+		s->a11y.slow_keycode = 0;
+		wl_event_source_timer_update(s->a11y.slow_timer, 0);
+		return true;
+	}
+	if (evcode < 256 && s->a11y.slow_accepted[evcode]) {
+		s->a11y.slow_accepted[evcode] = false;
+		return false;
+	}
+	return true; /* release of a key whose press was dropped */
+}
+
 static void keyboard_key(struct wl_listener *l, void *data)
 {
 	struct keyboard *k = wl_container_of(l, k, key);
 	struct server *s = k->server;
 	struct wlr_keyboard_key_event *ev = data;
+	bool pressed = ev->state == WL_KEYBOARD_KEY_STATE_PRESSED;
 	wlr_idle_notifier_v1_notify_activity(s->idle_notifier, s->seat);
-	uint32_t keycode = ev->keycode + 8;
-	bool handled = handle_compositor_keys(s, k, keycode, ev->state == WL_KEYBOARD_KEY_STATE_PRESSED);
-	if (!handled) {
-		wlr_seat_set_keyboard(s->seat, k->wlr);
-		wlr_seat_keyboard_notify_key(s->seat, ev->time_msec, ev->keycode, ev->state);
-	}
+	sticky_key(s, k->wlr, ev->keycode + 8, pressed);
+	if (slow_filter(s, k, ev->keycode, pressed))
+		return;
+	deliver_key(s, k, ev->time_msec, ev->keycode, pressed);
 }
 
 /* The seat always reports a keyboard. Keyboards come and go (USB, on-screen

@@ -99,7 +99,10 @@ static void toast_draw(struct sui_surface *s, struct sd_canvas *c)
 	g_strlcpy(app, n->app[0] ? n->app : "NOTIFICATION", sizeof app);
 	for (char *p = app; *p; p++)
 		*p = (char)g_ascii_toupper(*p);
-	sd_text(c, mono, pad, sd_baseline(mono, y, scaled(c, 20)), n->urgency == 2 ? col(STRATA_COLOR_CRIT)
+	int ax = pad, isz = scaled(c, 14);
+	if (n->icon[0] && icons_draw(c, n->icon, pad, y + (scaled(c, 20) - isz) / 2, isz))
+		ax += isz + scaled(c, 6);
+	sd_text(c, mono, ax, sd_baseline(mono, y, scaled(c, 20)), n->urgency == 2 ? col(STRATA_COLOR_CRIT)
 		: col(STRATA_COLOR_MUTED), app, W / 2);
 	double is = 9 * c->scale;
 	sd_icon(c, SD_ICON_CLOSE, W - pad - is, y + (scaled(c, 20) - is) / 2, is, 1.4 * c->scale, col(STRATA_COLOR_FAINT), 0);
@@ -270,6 +273,15 @@ void notify_invoke(uint32_t id, const char *action)
 	for (int i = 0; i < n->nactions; i++)
 		if (!strcmp(n->actions[i][0], action))
 			has = true;
+	if (has && n->local_cb) {
+		void (*cb)(const char *, const char *) = n->local_cb;
+		char arg[64], act[64];
+		g_strlcpy(arg, n->local_arg, sizeof arg);
+		g_strlcpy(act, action, sizeof act);
+		notify_dismiss(id, 2);
+		cb(act, arg);
+		return;
+	}
 	if (has)
 		emit("ActionInvoked", g_variant_new("(us)", id, action));
 	notify_dismiss(id, 2);
@@ -290,7 +302,7 @@ void notify_set_dnd(bool on)
 	changed();
 }
 
-static uint32_t add(const char *app, uint32_t replaces, const char *summary, const char *body,
+static uint32_t add(const char *app, uint32_t replaces, const char *icon, const char *summary, const char *body,
 		    const char *const *actions, int urgency, bool transient, int timeout)
 {
 	struct note *n = replaces ? find(replaces) : NULL;
@@ -305,9 +317,12 @@ static uint32_t add(const char *app, uint32_t replaces, const char *summary, con
 		}
 	}
 	g_strlcpy(n->app, app, sizeof n->app);
+	g_strlcpy(n->icon, icon ? icon : "", sizeof n->icon);
 	plain(summary, n->summary, sizeof n->summary);
 	plain(body, n->body, sizeof n->body);
 	n->nactions = 0;
+	n->local_cb = NULL;
+	n->local_arg[0] = '\0';
 	for (int i = 0; actions && actions[i] && actions[i + 1] && n->nactions < 8; i += 2) {
 		snprintf(n->actions[n->nactions][0], 64, "%s", actions[i]);
 		snprintf(n->actions[n->nactions][1], 64, "%s", actions[i + 1]);
@@ -324,7 +339,19 @@ static uint32_t add(const char *app, uint32_t replaces, const char *summary, con
 
 void notify_local(const char *app, const char *summary, const char *body, int urgency)
 {
-	add(app, 0, summary, body, NULL, urgency, false, -1);
+	add(app, 0, NULL, summary, body, NULL, urgency, false, -1);
+}
+
+void notify_local_full(const char *app, const char *icon, const char *summary, const char *body,
+		       const char *const *actions, void (*cb)(const char *action, const char *arg), const char *arg)
+{
+	/* Toasts are created inside add(); set the callback on the note it returns. */
+	uint32_t id = add(app, 0, icons_has(icon) ? icon : NULL, summary, body, actions, 1, false, 10000);
+	struct note *n = find(id);
+	if (n) {
+		n->local_cb = cb;
+		g_strlcpy(n->local_arg, arg ? arg : "", sizeof n->local_arg);
+	}
 }
 
 static void method(GDBusConnection *conn, const char *sender, const char *path, const char *iface,
@@ -353,7 +380,15 @@ static void method(GDBusConnection *conn, const char *sender, const char *path, 
 		gboolean transient = FALSE;
 		g_variant_lookup(hints, "urgency", "y", &urgency);
 		g_variant_lookup(hints, "transient", "b", &transient);
-		uint32_t id = add(app, replaces, summary, body, actions, urgency > 2 ? 2 : urgency, transient, timeout);
+		/* Icon: app_icon when it is a name in the icon cache, else the icon of
+		 * the sender's desktop entry. Inline image data is not shown. */
+		const char *entry = NULL, *ic = NULL;
+		g_variant_lookup(hints, "desktop-entry", "&s", &entry);
+		if (icon[0] && icons_has(icon))
+			ic = icon;
+		else if (!(ic = icons_for_app(entry)))
+			ic = icons_for_app(app);
+		uint32_t id = add(app, replaces, ic, summary, body, actions, urgency > 2 ? 2 : urgency, transient, timeout);
 		g_free(actions);
 		g_variant_unref(hints);
 		g_dbus_method_invocation_return_value(inv, g_variant_new("(u)", id));

@@ -41,6 +41,7 @@ export PATH=$DEST/usr/bin:$PATH
 export STRATA_DATA_DIR=$DEST/usr/share/strata
 export STRATA_IPC_ALLOW_ANY=1          # binaries live outside /usr/bin here
 export STRATA_NO_SCOPES=1
+export STRATA_ICONCACHE=$DEST/usr/libexec/strata/strata-iconcache
 export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/rt
 rm -rf "$HOME" "$XDG_RUNTIME_DIR"
 mkdir -p "$HOME/.local/share/fonts" "$HOME/.config/strata" && install -d -m 0700 "$XDG_RUNTIME_DIR"
@@ -134,7 +135,9 @@ key -k Return
 check "> command runs from the lens" wait_for 3 test -f /tmp/strata-lens-ran
 rm -f /tmp/strata-lens-ran
 
-# --- lens: launch an app by name ----------------------------------------------
+# --- lens: launch an app by name (with its icon) ---------------------------------
+check "icon cache rendered by strata-iconcache" wait_for 5 sh -c \
+	'grep -qa foot "$HOME/.cache/strata/icons-18.cache"'
 strata-ctl lens
 key "foot"
 shot 06-lens-apps 0.3
@@ -147,7 +150,7 @@ strata-ctl pair left
 shot 07-desktop-pair 1.0
 
 # --- notifications --------------------------------------------------------------
-notify-send -a Mail "Message from Dana" "The build finished: 602 MiB, 19 of 19 checks passed."
+notify-send -a Terminal -h string:desktop-entry:foot "Message from Dana" "The build finished: 602 MiB, 19 of 19 checks passed."
 shot 08-toast 0.8
 notify-send -u critical -a Battery "Battery at 7 %" "Plug in the charger."
 check "notifications are kept for the system panel" wait_for 2 sh -c \
@@ -165,6 +168,43 @@ strata-ctl help
 shot 11-help
 key -k Escape
 check "help map closes with Esc" true
+
+# --- low-end mode: battery cap and the close animation ---------------------------
+strata-ctl visual-mode full
+strata-ctl battery-low on
+check "low battery caps the AUTO tier at LITE" wait_for 2 sh -c \
+	'strata-ctl visual-mode auto; strata-ctl state | grep -qi "visual tier: lite (auto: battery low"'
+strata-ctl battery-low off
+check "the tier returns when the battery recovers" wait_for 2 sh -c \
+	'! strata-ctl state | grep -q "battery low"'
+strata-ctl visual-mode full
+foot --title "closing" sh -c 'sleep 1.5' &
+wait_for 4 sh -c 'strata-ctl state | grep -q closing'
+check "a closing window fades out without trouble (FULL tier)" wait_for 4 sh -c \
+	'! strata-ctl state | grep -q closing'
+check "compositor still running after the close animation" kill -0 $WM
+strata-ctl visual-mode auto
+
+# --- accessibility: slow keys and sticky keys -------------------------------------
+rm -f /tmp/strata-x /tmp/strata-zzzx /tmp/strata-
+strata-ctl command
+key "touch /tmp/strata-"
+strata-ctl slow-keys on
+key "zzz"                       # brushed keys: shorter than the delay, dropped
+wtype -P x -s 600 -p x; sleep 0.2   # held past the delay: typed
+strata-ctl slow-keys off
+key -k Return
+check "slow keys drop short presses and accept held keys" wait_for 3 test -f /tmp/strata-x
+check "slow keys typed nothing from the short presses" test ! -e /tmp/strata-zzzx
+for _ in 1 2 3 4 5; do wtype -k Shift_L; done
+check "five Shift taps turn sticky keys on" wait_for 2 grep -q "sticky keys on" "$OUT/strata-wm.log"
+before=$(strata-ctl state | awk '/\[focused\]/ {print $2}')
+wtype -k Alt_L; sleep 0.1; wtype -k Tab
+check "a latched Alt applies to the next key (Alt+Tab switches windows)" wait_for 2 sh -c \
+	"[ \"\$(strata-ctl state | awk '/\\[focused\\]/ {print \$2}')\" != '$before' ]"
+shot 10b-sticky-keys 0.3
+strata-ctl sticky-keys off
+check "sticky keys off again" wait_for 2 grep -q "sticky keys off" "$OUT/strata-wm.log"
 
 # --- memory and idle CPU ---------------------------------------------------------
 sleep 2

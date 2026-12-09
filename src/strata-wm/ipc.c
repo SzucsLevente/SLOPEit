@@ -143,6 +143,8 @@ static void bind_shell(struct wl_client *client, void *data, uint32_t version, u
 	}
 	wl_resource_set_implementation(res, &impl, sc, resource_destroy);
 	wl_list_insert(&s->shell_clients, &sc->link);
+	if (s->a11y.sticky) /* a restarted shell shows the readout again */
+		strata_shell_manager_v1_send_stratum(res, "sticky-mods", ";");
 }
 
 static void flush_state(void *data)

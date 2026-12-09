@@ -190,6 +190,46 @@ static gboolean motion_set(GtkSwitch *sw, gboolean on, gpointer d)
 	return FALSE;
 }
 
+static GtkWidget *sticky_switch, *slow_switch, *slow_delay;
+
+static gboolean sticky_set(GtkSwitch *sw, gboolean on, gpointer d)
+{
+	(void)d;
+	if (switch_setting(sw))
+		return FALSE;
+	conf_set("accessibility", "sticky-keys", on ? "true" : "false", CONF_RELOAD);
+	return FALSE;
+}
+
+static gboolean slow_set(GtkSwitch *sw, gboolean on, gpointer d)
+{
+	(void)d;
+	if (switch_setting(sw))
+		return FALSE;
+	conf_set("accessibility", "slow-keys", on ? "true" : "false", CONF_RELOAD);
+	gtk_widget_set_sensitive(slow_delay, on);
+	return FALSE;
+}
+
+static guint slow_timer;
+
+static gboolean slow_delay_apply(gpointer r)
+{
+	slow_timer = 0;
+	char v[16];
+	snprintf(v, sizeof v, "%d", (int)(gtk_range_get_value(GTK_RANGE(r)) + 0.5));
+	conf_set("accessibility", "slow-keys-delay", v, CONF_RELOAD);
+	return G_SOURCE_REMOVE;
+}
+
+static void slow_delay_set(GtkRange *r, gpointer d)
+{
+	(void)d;
+	if (slow_timer) /* save when the slider rests, not on every step */
+		g_source_remove(slow_timer);
+	slow_timer = g_timeout_add(500, slow_delay_apply, r);
+}
+
 static gboolean reader_set(GtkSwitch *sw, gboolean on, gpointer d)
 {
 	(void)d;
@@ -240,6 +280,18 @@ GtkWidget *page_access(void)
 	gtk_box_pack_start(GTK_BOX(both), reader_switch, FALSE, FALSE, 0);
 	reader_row = row_new(s, "Screen reader (Orca)", "Reads programs aloud. Super+Alt+S turns it on and off.", both);
 
+	s = section_new(p, "TYPING");
+	sticky_switch = row_switch(s, "Sticky keys", "Tap Shift, Ctrl or Alt, then the key, instead of holding both. "
+				   "Pressing Shift five times turns this on or off.",
+				   strata_parse_bool(conf_get("accessibility", "sticky-keys", "false"), false), sticky_set, NULL);
+	bool slow = strata_parse_bool(conf_get("accessibility", "slow-keys", "false"), false);
+	slow_switch = row_switch(s, "Slow keys", "A key counts only when held for a moment, so brushed keys type nothing.",
+				 slow, slow_set, NULL);
+	slow_delay = row_scale(s, "Hold for (ms)", NULL, 100, 1500, 50,
+			       strata_parse_int(conf_get("accessibility", "slow-keys-delay", "300"), 300, 100, 1500),
+			       slow_delay_set, NULL);
+	gtk_widget_set_sensitive(slow_delay, slow);
+
 	s = section_new(p, "MOTION");
 	motion_switch[1] = row_switch(s, "Reduce motion", "No animations anywhere, whatever the visual mode. Super+Alt+M.",
 				      S.cfg.reduce_motion, motion_set, NULL);
@@ -259,6 +311,9 @@ void access_shown(void)
 	if (have)
 		switch_set_quiet(reader_switch, strata_parse_bool(conf_get("accessibility", "screen-reader", "false"), false));
 	switch_set_quiet(motion_switch[1], S.cfg.reduce_motion);
+	/* Five Shift taps change sticky keys behind Settings' back. */
+	switch_set_quiet(sticky_switch, strata_parse_bool(conf_get("accessibility", "sticky-keys", "false"), false));
+	switch_set_quiet(slow_switch, strata_parse_bool(conf_get("accessibility", "slow-keys", "false"), false));
 }
 
 /* The performance page shares the reduce-motion switch logic. */

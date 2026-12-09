@@ -1,6 +1,8 @@
 # {{ marker }}
 [Settings]
 gtk-theme-name=Adwaita
+gtk-icon-theme-name=Adwaita
+gtk-cursor-theme-name=DMZ-White
 gtk-application-prefer-dark-theme={{ theme.dark | bool10 }}
 gtk-font-name={{ font.sans }} {{ font.size | pt }}
 gtk-enable-animations={{ motion.toolkit }}

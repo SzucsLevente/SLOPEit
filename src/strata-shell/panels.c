@@ -404,7 +404,7 @@ void context_update(void)
 
 enum sitem_kind {
 	SI_LABEL, SI_SEP, SI_WIFI, SI_AP, SI_SOUND, SI_BRIGHT, SI_DND, SI_TIER, SI_NOTE, SI_CLEAR,
-	SI_INFO, SI_CALENDAR, SI_POWER,
+	SI_INFO, SI_CALENDAR, SI_POWER, SI_BT, SI_DRIVE,
 };
 
 struct sitem {
@@ -449,6 +449,20 @@ static void build_system(void)
 			for (int i = 0; i < shell->net.naps && i < 5; i++)
 				si_add(SI_AP, shell->net.aps[i].name, shell->net.aps[i].connected ? "connected"
 					: shell->net.aps[i].secured ? "secured" : "open", i);
+	}
+	if (shell->bt.present) {
+		if (!shell->bt.powered)
+			snprintf(b, sizeof b, "off");
+		else if (shell->bt.connected > 1)
+			snprintf(b, sizeof b, "%s + %d more", shell->bt.device, shell->bt.connected - 1);
+		else
+			snprintf(b, sizeof b, "%s", shell->bt.connected ? shell->bt.device : "on · nothing connected");
+		si_add(SI_BT, "BLUETOOTH", b, 0);
+	}
+	for (int i = 0; i < shell->ndrives; i++) {
+		const struct drive *d = &shell->drives[i];
+		snprintf(b, sizeof b, "%s%s%s", d->label, d->size[0] ? " · " : "", d->size);
+		si_add(SI_DRIVE, "DRIVE", b, i);
 	}
 	if (shell->sound.present)
 		si_add(SI_SOUND, "SOUND", NULL, 0);
@@ -609,6 +623,21 @@ static void system_draw(struct sui_surface *s, struct sd_canvas *c)
 				      ? "muted" : t, scaled(c, 50));
 			break;
 		}
+		case SI_BT:
+			sd_text(c, mono, pad, mb, col(STRATA_COLOR_MUTED), it->a, col2 - pad);
+			sd_text(c, ui, col2, ub, col(STRATA_COLOR_TEXT), it->b, W - col2 - scaled(c, 70));
+			toggle_box(c, W - pad, y, h, shell->bt.powered);
+			break;
+		case SI_DRIVE: {
+			const struct drive *d = &shell->drives[it->index];
+			sd_text(c, mono, pad, mb, col(STRATA_COLOR_MUTED), it->a, col2 - pad);
+			sd_text(c, ui, col2, ub, col(STRATA_COLOR_TEXT), it->b, W - col2 - scaled(c, 84));
+			/* Right: what Del / a click there does. */
+			const char *act = d->busy ? "working…" : d->mount[0] ? "[ eject ]" : "[ open ]";
+			sd_text_right(c, mono, W - pad, mb, d->busy ? col(STRATA_COLOR_FAINT) : col(STRATA_COLOR_ACCENT),
+				      act, scaled(c, 80));
+			break;
+		}
 		case SI_DND:
 			sd_text(c, mono, pad, mb, col(STRATA_COLOR_MUTED), it->a, W / 2);
 			toggle_box(c, W - pad, y, h, shell->dnd);
@@ -712,6 +741,16 @@ static void si_activate(struct sitem *it, int dir)
 	case SI_BRIGHT:
 		brightness_change(dir ? dir * 5 : 10);
 		break;
+	case SI_BT:
+		bluetooth_power(!shell->bt.powered);
+		break;
+	case SI_DRIVE:
+		if (it->index < shell->ndrives) {
+			system_close();
+			drives_open(shell->drives[it->index].name);
+			return;
+		}
+		break;
 	case SI_DND:
 		notify_set_dnd(!shell->dnd);
 		break;
@@ -762,6 +801,9 @@ static void system_key(struct sui_surface *s, xkb_keysym_t sym, uint32_t mods, c
 	} else if (sym == XKB_KEY_Delete && it->kind == SI_NOTE) {
 		notify_dismiss((uint32_t)it->index, 2);
 		return;
+	} else if ((sym == XKB_KEY_Delete || sym == XKB_KEY_e) && it->kind == SI_DRIVE && it->index < shell->ndrives) {
+		drives_eject(shell->drives[it->index].name);
+		return;
 	}
 	sui_surface_redraw(shell->system);
 }
@@ -792,6 +834,9 @@ static void system_pointer(struct sui_surface *s, enum sui_pointer_event ev, dou
 						: shell->backlight.value * 100 / (shell->backlight.max ? shell->backlight.max : 1);
 					if (it->kind == SI_SOUND) sound_change(pct - cur, false);
 					else brightness_change(pct - cur);
+				} else if (it->kind == SI_DRIVE && it->index < shell->ndrives &&
+					   shell->drives[it->index].mount[0] && x > shell->system->width - pad - 80) {
+					drives_eject(shell->drives[it->index].name);
 				} else if (it->kind == SI_TIER) {
 					set_tier((int)((x - 130) / 46) < 0 ? 0 : (int)((x - 130) / 46) > 3 ? 3 : (int)((x - 130) / 46));
 				} else
@@ -824,6 +869,7 @@ void system_toggle(int section)
 	lens_close();
 	sound_refresh();
 	battery_refresh();
+	drives_scan(false); /* mounts made by other programs */
 	build_system();
 	shell->sys_sel = 0;
 	si_move(1);
