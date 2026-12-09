@@ -340,25 +340,28 @@ inotify on hot paths.
 
 ---
 
-## 7. Application selection (preliminary; final choice and measurements in Phase 6)
+## 7. Application selection (final; measured in Phase 6)
 
-| Role | Pick | Toolkit | Typical RSS | Alternative / note |
+Chosen by measurement on 1 GB and 2 GB machines in QEMU (method, figures and
+screenshots: [APPS.md](APPS.md) §1–2). The cost is the drop in MemAvailable on
+a 1 GB machine.
+
+| Role | Pick | Toolkit | Cost (1 GB) | Alternative / note |
 |---|---|---|---|---|
-| File manager | PCManFM (GTK 3 build, desktop drawing disabled) | GTK 3 | 25 MB | Thunar (40 MB) |
-| Terminal | foot (server mode) | none (pixman) | 6 MB + 2 MB/window | |
-| Text editor | Mousepad | GTK 3 | 30 MB | |
-| Web, light | **Falkon** (QtWebEngine) | Qt | 150 MB + tabs | i686: WebKitGTK-based browser (T8) |
-| Web, optional | Firefox ESR 140 | GTK 3 | 280 MB + tabs | x86_64 only; one checkbox in installer / software centre |
-| Images | Ristretto | GTK 3 | 25 MB | |
-| Media | mpv + STRATA-styled OSC | none | 40–80 MB | VA-API where supported |
-| PDF | Atril | GTK 3 | 40 MB | |
-| Archives | Xarchiver (+ 7zip, unar) | GTK 3 | 20 MB | |
+| File manager | PCManFM | GTK 3 | 14 MiB | drives come from the shell (udisks2 on demand), no gvfs |
+| Terminal | foot | none (pixman) | 9 MiB | |
+| Text editor | Mousepad | GTK 3 | 19 MiB | |
+| Web | **Falkon** (QtWebEngine) | Qt 6 | 190 MiB, 3 tabs | Firefox ESR 140: 301 MiB, 13 processes, optional in Settings › Software (T24). i686: WebKitGTK-based browser (T8) |
+| Images | Ristretto | GTK 3 | 26 MiB | |
+| Media | mpv | own OSC | 43 MiB without a GPU (`vo=wlshm`, T25) | VA-API where supported |
+| PDF | **qpdfview** | Qt 6 | 37 MiB | Evince: same memory, 117 MB more disk; Atril rejected (pulls WebKitGTK, 445 MB) (T23) |
+| Archives | Xarchiver + 7-Zip | GTK 3 | 11 MiB | `unar` dropped (GNUstep runtime) |
 | Screenshots | grim + slurp backends, UI in `strata-shell` | — | 0 MB resident | |
-| Settings | **strata-settings** | GTK 3 | 35 MB while open | Phase 5 |
-| Software | **strata-software** (PackageKit + AppStream) | GTK 3 | 40 MB + packagekitd while open | Phase 6 |
+| Settings | **strata-settings** | GTK 3 | 16 MiB | Phase 5 |
+| Software | **Settings › Software**: AppStream search + curated list | GTK 3 | one `appstreamcli` process per search | replaces the planned `strata-software` + PackageKit: no resident daemon (APPS.md §7) |
 | Installer | **strata-install** | GTK 3 + sh | live session only | Phase 5 |
-| Screen reader | Orca | GTK 3 / Python | 70–90 MB when enabled | T3 |
-| Flatpak | `flatpak` + Flathub, **off by default** | — | 0 until enabled | toggle in Settings › Software |
+| Screen reader | Orca | GTK 3 / Python | 70–90 MB when enabled | optional install (T3) |
+| Flatpak | `flatpak` + Flathub, **off by default** | — | 0 until enabled | Settings › Software |
 
 Rule for third-party apps: **no libadwaita apps in the default set**, because libadwaita ignores
 GTK themes, which would break the unified look (T4).
@@ -546,7 +549,7 @@ packaging/debian/<component>/                   with each component
 | T5 | Speed on Core 2 / Atom vs. CPU vulnerability mitigations | Mitigations on by default (Meltdown/PTI hurts Core 2 syscall-heavy loads by 5–30 %). Settings › Performance offers "off" with a clear warning, password and reboot. |
 | T6 | Fractional HiDPI vs. software rendering | With pixman, fractional scale is available but not auto-selected; integer scales are free, while non-integer scaling of non-scale-aware clients needs a CPU resample. |
 | T7 | "Avoid needless disk writes" vs. persistent logs | Journal is in RAM by default; "Keep logs on disk" toggle in Settings › Performance; kernel crashes are still saved by `systemd-pstore`. |
-| T8 | Lightweight browser vs. modern web | No modern-web browser fits a 1 GB machine comfortably; the web is the single biggest RAM consumer. Falkon by default (x86_64), Firefox ESR optional; tab unloading and a 128 MB cache cap; i686 uses a WebKitGTK browser. Phase 6 picks the final default **by measurement**, not by reputation. |
+| T8 | Lightweight browser vs. modern web | No modern-web browser fits a 1 GB machine comfortably; the web is the single biggest RAM consumer. Falkon by default (x86_64), Firefox ESR optional; tab unloading and a 128 MB cache cap; i686 uses a WebKitGTK browser. Phase 6 measured it: Falkon 190 MiB vs Firefox ESR 301 MiB for three tabs on 1 GB (APPS.md §2). |
 | T9 | Lens "find files" vs. CPU/disk budget | No content indexer (Tracker/Baloo would break the idle CPU and disk-write budgets). The lens searches file *names* via plocate + recent files; full-text search is not offered. |
 | T10 | Simple installer vs. every partitioning case | `strata-install` supports: erase disk, install into a chosen existing partition / free space, BIOS + UEFI, optional encryption (LUKS2 with PBKDF2, not Argon2, which would need too much RAM on 1 GB). It does **not** resize NTFS/other partitions; the guide points users to GParted Live. Calamares is the fallback if you need more. |
 | T11 | No disk swap vs. hibernation | No swap file by default (saves HDD writes; zram covers memory pressure). Hibernation requires the optional swap file and is offered only when the installer creates one. |

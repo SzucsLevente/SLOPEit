@@ -7,7 +7,25 @@ to the shell, the compositor and Settings.
 
 ## 1. The application set
 
-MEASUREMENTS_TABLE
+| Role | Program | Toolkit | MemAvailable cost, 1 GB machine | Why this one |
+|---|---|---|---|---|
+| Files | PCManFM | GTK 3 | 14 MiB | the lightest full file manager; volumes come from the shell, so no gvfs daemons |
+| Text | Mousepad | GTK 3 | 19 MiB | plain editor with tabs and search; nothing resident |
+| Images | Ristretto | GTK 3 | 26 MiB (a 1600×1200 photo open) | fast thumbnails, no library database |
+| Archives | Xarchiver + 7-Zip | GTK 3 | 11 MiB | one window for zip, 7z, tar.*, rar (listing) |
+| Video, music | mpv | own OSC | 43 MiB without a GPU (`vo=wlshm`), 102 MiB with OpenGL on llvmpipe | smallest player; every player carries ffmpeg anyway |
+| **Web** | **Falkon** | Qt 6, QtWebEngine | **190 MiB** (three tabs) | 37 % less than Firefox ESR (301 MiB), 7 processes instead of 13, a seventh of the idle CPU |
+| **PDF** | **qpdfview** | Qt 6 | 37 MiB | same memory as Evince (33 MiB); 8 MB on disk next to Falkon's Qt instead of 117 MB |
+| Terminal | foot | none | 9 MiB | (Phase 3) |
+| Settings | strata-settings | GTK 3 | 16 MiB | (Phase 5) |
+
+Firefox ESR, LibreOffice, GIMP, Orca, Flatpak, CJK fonts and colour emoji
+are one click away in Settings › Software; any other desktop program in
+Debian is found by the search on the same page (§7).
+
+Default programs per file type are fixed in `/etc/xdg/mimeapps.list`
+(Falkon also claims images and Mousepad HTML; without the file `xdg-open`
+picks whichever comes first).
 
 The full list is `build/packages/apps.list`; the ISO build installs it with
 `--no-install-recommends`, like everything else.
@@ -37,7 +55,46 @@ guest-side script (`tests/qemu/apps/measure.sh`) records:
 and a screenshot of each program for the theming check. Browsers open the
 three pages as three tabs.
 
-MEASUREMENTS_DETAIL
+### Results
+
+Desktop session alone, after start-up has settled: **137.0 MiB** in use at
+1 GB (159.9 MiB at 2 GB: the kernel keeps more per-zone reserves and
+caches). That included `udisksd` (14 MB), which Debian enables at boot;
+STRATA now disables the service and lets D-Bus start it on first use (§4),
+which brings the idle desktop to about 123 MiB.
+
+| Program | First window, 1 GB | MemAvailable drop, 1 GB | 2 GB | PSS | cgroup peak | CPU in 10 s idle |
+|---|---|---|---|---|---|---|
+| foot | 1.4 s | 9 MiB | 9 MiB | 12 MiB | 14 MiB | 0 |
+| strata-settings | 5.9 s | 16 MiB | 15 MiB | 32 MiB | 50 MiB | 0 |
+| PCManFM | 3.8 s | 14 MiB | 15 MiB | 33 MiB | 48 MiB | 0 |
+| Mousepad | 6.1 s | 19 MiB | 22 MiB | 35 MiB | 40 MiB | 0 |
+| Ristretto | 3.7 s | 26 MiB | 26 MiB | 44 MiB | 34 MiB | 0 |
+| Xarchiver | 5.0 s | 11 MiB | 11 MiB | 30 MiB | 28 MiB | 9 ms |
+| mpv, default output (OpenGL on llvmpipe) | 14.3 s | 102 MiB | 102 MiB | 190 MiB | 350 MiB | playing: 17.6 s (both cores) |
+| mpv, `vo=wlshm` | 5.0 s (2 GB) | — | 43 MiB | 77 MiB | 48 MiB | playing: 18.2 s (both cores) |
+| Evince | 6.1 s | 33 MiB | 37 MiB | 60 MiB | 62 MiB | 0 |
+| qpdfview | 6.0 s | 37 MiB | 36 MiB | 50 MiB | 66 MiB | 0 |
+| Falkon, 3 tabs | 15.7 s | **190 MiB** | 201 MiB | 369 MiB | 407 MiB | 236 ms |
+| Firefox ESR 140, 3 tabs | 34.3 s | 301 MiB | 278 MiB | 502 MiB | 701 MiB | 1767 ms (13.7 s at 2 GB) |
+
+Times are under software CPU emulation (no KVM on the test host) and are
+several times what a real Core 2 Duo takes; compare them with each other
+only. The CPU column for mpv is decoding and scaling a 25 fps clip on an
+emulated CPU, which saturates it either way; the memory difference is what
+`vo=wlshm` changes.
+
+**What 1 GB holds.** Idle desktop (≈123 MiB) + Falkon with three tabs
+(190) + Mousepad (19) + PCManFM (14) ≈ 350 MiB of 990 MiB, with zram behind
+it: by the end of the 1 GB run, after every program above had run, zram held
+23 MB and no program had been killed. Firefox ESR also fits, with less room
+for a second program.
+
+**Theming check.** Every screenshot (`tests/out/apps/*/`) shows the STRATA
+palette: GTK 3 programs fully, Qt programs (Falkon, qpdfview) in STRATA's
+colours and fonts over Fusion shapes. The journal had no GTK theme parsing
+errors and no GTK warnings. The USB stick plugged in mid-session produced the
+drive toast and the DRIVE row (`01-usb-toast.png`, `02-system-drive-row.png`).
 
 ## 3. Third-party theming
 
@@ -140,7 +197,15 @@ Flatpak portal.
 
 ## 8. Trade-offs
 
-TRADEOFFS
+| # | Requirement | Cost | Decision |
+|---|---|---|---|
+| T22 | sticky keys for every modifier | latching Super would take away tapping Super for the lens | Shift, Ctrl and Alt latch; Super does not. Every Super shortcut is an action the lens runs by name |
+| T23 | one unified look | qpdfview (Qt) gets STRATA's colours and fonts but Fusion's shapes; Evince (GTK 3) would be fully themed | qpdfview: same memory, 109 MB less on disk. The look differs in shapes, not colours |
+| T24 | the modern web on 1 GB | Falkon's engine (Chromium via QtWebEngine) is current, but a few sites check for Firefox or Chrome by name | Falkon by default (37 % less memory than Firefox ESR, a seventh of its idle CPU); Firefox ESR is one click away |
+| T25 | video without a GPU | `vo=wlshm` scales with swscale on the CPU (no GPU shaders, simpler scaling) | chosen only when there is no `/dev/dri/renderD*`: 59 MiB less than OpenGL on llvmpipe; machines with a GPU keep mpv's default |
+| T26 | installable from a CD | the 0.6 ISO is ISO_SIZE, beyond a 700 MB CD | USB stick or DVD: machines of 2008 boot both; a CD-sized image would mean dropping the browser |
+| T27 | Settings installs only what it lists | the program search can install any desktop application in Debian (and its dependencies) | allowed, after the administrator password: the verb checks the AppStream catalogue, so libraries, services and tools stay out of reach |
+| T28 | the shell must always be there | restarting it hides crashes | restarted at most 3 times a minute, each logged; after a fourth crash the compositor's own shortcuts still work (Super+Return opens a terminal, where `strata-shell &` starts it again) |
 
 ## 9. Tests
 
@@ -152,4 +217,15 @@ TRADEOFFS
 
 ## 10. Known gaps and Phase 6 TODO list
 
-TODO_TABLE
+| Item | Planned | Why not now |
+|---|---|---|
+| Screen magnifier (zoom) | Phase 7 | needs a scaled re-render of the scene around the pointer every frame; on pixman that is the most expensive operation STRATA could add, and it has to be measured on the Atom-class machines first |
+| Accessibility tree (AT-SPI) for the Spine, lens and strata | Phase 7 | Orca reads programs but not the shell's own surfaces; AT-SPI adds the at-spi2 bus daemons to the session, so it will start only with the screen reader |
+| Translations (Settings, installer, shell) | Phase 7 | the strings settle with this phase; gettext catalogues come next |
+| VPN in Settings › Network | Phase 7 | ConnMan's VPN plugins need their own agent dialogs |
+| Touchscreens, drawing tablets, pointer constraints, input methods | Phase 7 | carried over from Phase 3 |
+| Inline images in notifications (`image-data` hint) | Phase 7 | the shell shows the sender's icon; raw image data would need a scaling path in the shell |
+| Removing programs installed from the search | Phase 7 | search results show "installed"; programs from the curated list can be removed |
+| Bluetooth row and night light on real hardware | Phase 7 | QEMU has no Bluetooth adapter and its virtual display no gamma ramps; both are built but have not run yet |
+| Timings on real 2008 hardware | Phase 7 | the test host has no KVM: QEMU emulates the CPU, so start-up times here are several times too slow; memory figures are valid |
+| foot and Qt programs re-theme on their next start | documented limitation | GTK 3 programs follow at once (§3) |

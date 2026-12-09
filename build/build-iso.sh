@@ -109,7 +109,7 @@ lists=("$STRATA_ROOT/build/packages/base.list" "$STRATA_ROOT/build/packages/live
        "$STRATA_ROOT/build/packages/firmware-free.list" "$STRATA_ROOT/build/packages/desktop.list"
        "$STRATA_ROOT/build/packages/apps.list")
 [ "$VARIANT" = standard ] && lists+=("$STRATA_ROOT/build/packages/firmware-nonfree.list")
-packages=$( (for l in "${lists[@]}"; do read_list "$l" "$ARCH"; done; tr ',' '\n' <<< "$EXTRA_PACKAGES" | grep -v '^$') |
+packages=$( (for l in "${lists[@]}"; do read_list "$l" "$ARCH"; done; tr ',' '\n' <<< "$EXTRA_PACKAGES" | { grep -v '^$' || true; }) |
 	sort -u | paste -sd, -)
 log "$(tr ',' '\n' <<< "$packages" | wc -l) packages requested"
 

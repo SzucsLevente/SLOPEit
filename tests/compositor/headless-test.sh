@@ -158,7 +158,18 @@ uniform_screen() { # true if every pixel of the screen has the same colour
 	grim -t ppm - | { read -r _; read -r _; read -r _; od -An -tx1 -v; } |
 		tr -s ' \n' '\n' | grep -v '^$' | paste - - - | sort -u | wc -l | grep -qx 1
 }
-check "locked screen shows no window contents (one colour)" uniform_screen
+# Since Phase 4 the compositor starts strata-lock in place of a locker that
+# died; where it is installed, the screen shows that lock screen instead of a
+# plain colour. Either way no window may show through.
+# shellcheck disable=SC2317
+covered() {
+	if pgrep -x strata-lock >/dev/null; then
+		grep -q 'spawn: strata-lock' "$OUT/strata-wm.log" && ! grep -q 'session unlocked' "$OUT/strata-wm.log"
+	else
+		uniform_screen
+	fi
+}
+check "locked screen shows no window contents (plain colour or strata-lock)" covered
 
 # --- close and quit -----------------------------------------------------------------------
 strata-ctl close
