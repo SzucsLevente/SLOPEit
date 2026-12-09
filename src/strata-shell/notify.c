@@ -362,7 +362,7 @@ static void method(GDBusConnection *conn, const char *sender, const char *path, 
 		const char *caps[] = { "body", "actions", "persistence", NULL };
 		g_dbus_method_invocation_return_value(inv, g_variant_new("(^as)", caps));
 	} else if (!strcmp(name, "GetServerInformation")) {
-		g_dbus_method_invocation_return_value(inv, g_variant_new("(ssss)", "strata-shell", "STRATA", "0.4", "1.2"));
+		g_dbus_method_invocation_return_value(inv, g_variant_new("(ssss)", "strata-shell", "STRATA", STRATA_VERSION, "1.2"));
 	} else if (!strcmp(name, "CloseNotification")) {
 		uint32_t id;
 		g_variant_get(params, "(u)", &id);

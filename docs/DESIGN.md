@@ -600,9 +600,10 @@ consecutive animations miss more than 25 % of their frames, it drops one tier fo
 session and says so once in a toast ("Animations reduced to keep STRATA responsive — Settings ›
 Performance"). On battery ≤ 20 % the session drops to LITE. The user can pin a tier manually.
 
-**Also driven by low-end mode** (Phase 6): GTK `gtk-enable-animations=false`, Qt
-`QT_QUICK_BACKEND=software`, Firefox `ui.prefersReducedMotion=1`, mpv without interpolation, zram
-compressor `lz4` instead of `zstd` on single-core/Atom CPUs.
+**Also driven by low-end mode** (done in Phase 6, [APPS.md](APPS.md) §5): GTK
+`gtk-enable-animations=false` (Firefox follows it for `prefers-reduced-motion`), mpv's `fast`
+profile, the window close fade only in FULL, zram `lz4` and a larger PipeWire quantum on
+single-core/Atom CPUs, fewer QtWebEngine renderer processes below 1.5 GB of RAM.
 
 ---
 

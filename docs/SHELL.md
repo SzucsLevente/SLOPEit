@@ -93,7 +93,7 @@ address is `[lens] web-search` (DuckDuckGo by default).
 milliseconds without touching the disk tree; the query runs asynchronously,
 150 ms after the last key, so typing never waits for it. The cost is
 plocate's daily `updatedb` scan, which runs at idle I/O priority
-(trade-off T7 below).
+(trade-off T16 below).
 
 ## 4. The strata
 
@@ -260,23 +260,23 @@ the test's mount namespace.
 
 | # | Requirement | Cost | Decision |
 |---|---|---|---|
-| T6 | "learnable in 5 minutes": a first-run card and a full shortcut map | a few kB of code; the card is shown once | done; both are skippable and the map is one key away |
-| T7 | file search in the lens | plocate's daily `updatedb` reads directory metadata on an HDD (seconds to a minute, idle I/O class) | keep plocate; results stay instant and typing never touches the disk. Settings › Performance › File search index turns it off |
-| T8 | notifications from every app | the history is kept in RAM (50 entries, < 50 kB) | no persistence across logins; nothing written to disk |
-| T9 | icons in the lens | an icon theme and SVG rendering would add ~10 MiB of RAM and disk I/O at first open | text rows with tags in Phase 4; small pre-rendered icons come with the icon theme in Phase 6 |
+| T15 | "learnable in 5 minutes": a first-run card and a full shortcut map | a few kB of code; the card is shown once | done; both are skippable and the map is one key away |
+| T16 | file search in the lens | plocate's daily `updatedb` reads directory metadata on an HDD (seconds to a minute, idle I/O class) | keep plocate; results stay instant and typing never touches the disk. Settings › Performance › File search index turns it off |
+| T17 | notifications from every app | the history is kept in RAM (50 entries, < 50 kB) | no persistence across logins; nothing written to disk |
+| T18 | icons in the lens | an icon theme and SVG rendering would add ~10 MiB of RAM and disk I/O at first open | done in Phase 6 without that cost: `strata-iconcache` renders the icons once into a file the shell maps read-only (docs/APPS.md §4) |
 
 ## 11. Known gaps and Phase 4 TODO list
 
 | Item | Planned |
 |---|---|
-| App icons in the lens and toasts (needs the icon theme and a small PNG cache) | Phase 6 |
+| App icons in the lens and toasts (needs the icon theme and a small PNG cache) | **done in Phase 6** ([APPS.md](APPS.md) §4) |
 | polkit authentication agent (apps asking for administrator rights currently get "not authorized"; `sudo` in a terminal works) | **done in Phase 5** ([SETTINGS.md](SETTINGS.md) §4) |
 | Secured Wi-Fi networks need their password once in Settings; the system stratum connects to open and already-known networks | **done in Phase 5**: the system stratum opens Settings, which asks as ConnMan's agent |
 | Settings rows in the lens open `strata-settings`, which arrives in Phase 5 (until then a notice says so) | **done in Phase 5** |
-| Accessibility tree (AT-SPI) for the shell's own surfaces; Orca reads apps, not the Spine or the lens yet | Phase 6 |
-| USB drive notifications and automount (udisks2) | Phase 6 |
-| Bluetooth row in the system stratum | Phase 6 |
-| Window close animation (carried over from Phase 3) | Phase 6 (low-end mode work) |
-| Media keys for play/pause/next use `playerctl`, which is not installed yet | Phase 6 |
+| Accessibility tree (AT-SPI) for the shell's own surfaces; Orca reads apps, not the Spine or the lens yet | Phase 7 |
+| USB drive notifications and automount (udisks2) | **done in Phase 6** (open on request, not automount) |
+| Bluetooth row in the system stratum | **done in Phase 6** |
+| Window close animation (carried over from Phase 3) | **done in Phase 6** |
+| Media keys for play/pause/next use `playerctl`, which is not installed yet | **done in Phase 6** (playerctl is in the image) |
 | Clock format is always 24 h; the locale's 12 h format is not followed | **done in Phase 5** (`[clock] format`) |
 | Greeter: one session type (STRATA); no session chooser | by design; documented |

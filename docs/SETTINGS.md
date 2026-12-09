@@ -128,6 +128,6 @@ to connected devices on reload, not only to newly plugged ones.
 
 | # | Requirement | Cost | Decision |
 |---|---|---|---|
-| T12 | Settings in GTK 3 | 44 MiB while open, about 9 MiB more than estimated | accepted: it is closed most of the time; the toolkit-free alternative would be weeks of widget work |
-| T13 | a polkit agent for every session | 1.7 MiB private memory (10 MiB RSS, mostly shared libraries) | needed for any administrator prompt; it draws only when asked |
-| T14 | optional parts (sound, Bluetooth, printing) installed on demand | a network connection and a minute when first needed | keeps their daemons' memory off machines that do not use them; the 1 GB budget matters more |
+| T19 | Settings in GTK 3 | 44 MiB while open, about 9 MiB more than estimated | accepted: it is closed most of the time; the toolkit-free alternative would be weeks of widget work |
+| T20 | a polkit agent for every session | 1.7 MiB private memory (10 MiB RSS, mostly shared libraries) | needed for any administrator prompt; it draws only when asked |
+| T21 | optional parts (sound, Bluetooth, printing) installed on demand | a network connection and a minute when first needed | keeps their daemons' memory off machines that do not use them; the 1 GB budget matters more |

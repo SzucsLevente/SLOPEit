@@ -169,7 +169,7 @@ desktop freezes.
   HDD and costs CPU for checksums and compression.
 * **I/O scheduler** (udev rule): `bfq` for rotational disks (keeps the UI responsive while
   something copies), `mq-deadline` for SATA SSDs, `none` for NVMe.
-* `/tmp` on tmpfs (size 25 %); `journald` volatile; browser disk cache capped at 128 MB (Phase 6).
+* `/tmp` on tmpfs (size 25 %); `journald` volatile; browser disk cache capped at 128 MB (Firefox policies, QtWebEngine flags).
 * `plocate` database updates weekly with `ionice -c3`, only on AC power.
 
 ### 3.4 `strata-prefetch` (HDD boot accelerator, C, ~400 lines, Phase 2)
@@ -382,7 +382,7 @@ GTK 3 theme   GTK 4 css      Qt 5/6         foot.ini        mpv OSC      composi
 
 Output goes to `~/.local/share/themes/Strata/` and `~/.config/{gtk-4.0,qt5ct,qt6ct,foot,mpv}`.
 Running GTK 3 apps reload when the `gtk-theme` GSetting toggles. Qt apps pick up the change on
-their next start (a known limitation). The cursor theme and icon theme (Phase 6) follow the
+their next start (a known limitation). The cursor theme and icon theme follow the
 token file too.
 
 ---
@@ -509,7 +509,7 @@ src/strata-themegen/, theme/, data/, assets/    Phase 3 (engine + first outputs)
 build/builder/                                  Phase 3: Debian 13 build chroot
 src/strata-shell/, src/strata-lock/, src/strata-greet/        Phase 4
 src/strata-settings/, src/strata-install/                     Phase 5
-src/strata-software/, build/packages/apps.list                Phase 6
+build/packages/apps.list, src/strata-shell/strata-iconcache.c   Phase 6
 tests/ (qemu-run.sh, bench.sh, reproducibility check)         Phase 7
 packaging/debian/<component>/                   with each component
 ```
