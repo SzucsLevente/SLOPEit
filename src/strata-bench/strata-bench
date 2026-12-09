@@ -100,7 +100,11 @@ if [ -r "$ready_file" ]; then
 	say "  desktop drawn ${ready} s after the kernel started${loader:+ (+ ${loader} s in the bootloader)}"
 	kv desktop_ready_s "$ready"
 	verdict "bootloader to desktop" "$total" 20 s
-	say "  note: the first boot after installing is slower; boot prefetch learns the files it reads"
+	if grep -qw 'boot=live' /proc/cmdline 2>/dev/null; then
+		say "  note: the live system starts from a compressed image on USB or DVD; an installed system starts faster"
+	elif [ ! -s /var/lib/strata-prefetch/boot.list ]; then
+		say "  note: boot prefetch has not learned this machine's start-up yet; the next boot is faster"
+	fi
 else
 	say "  the desktop-ready mark is missing (is this a STRATA session?)"
 fi

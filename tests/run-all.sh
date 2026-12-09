@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Run every STRATA test and write one summary (docs/TESTING.md explains each):
 #
-#   tests/run-all.sh [--iso FILE] [--headless-only] [--only NAME,NAME...] [--list]
+#   tests/run-all.sh [--iso FILE] [--headless-only] [--only NAME,NAME...] [--resume] [--list]
 #
 # Headless suites run in the Debian 13 builder (build/builder/builder.sh):
 # compositor, two screens, shell, shell under AddressSanitizer, Settings and
@@ -13,18 +13,21 @@
 # strata-bench in the installed desktop) and the programs at 1 GB.
 #
 # Logs: tests/out/run-all/NAME.log; summary: tests/out/run-all/summary.md.
-# Without KVM a full run takes several hours.
+# Without KVM a full run takes several hours. Each finished suite is recorded
+# in tests/out/run-all/results.txt; --resume keeps the suites that passed
+# there (same ISO) and runs the rest, e.g. after the machine restarted.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-ISO="" HEADLESS_ONLY=0 ONLY=""
+ISO="" HEADLESS_ONLY=0 ONLY="" RESUME=0
 while [ $# -gt 0 ]; do
 	case $1 in
 		--iso) ISO=$2; shift 2 ;;
 		--headless-only) HEADLESS_ONLY=1; shift ;;
 		--only) ONLY=",$2,"; shift 2 ;;
+		--resume) RESUME=1; shift ;;
 		--list) LIST=1; shift ;;
-		-h|--help) sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) echo "run-all: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -57,17 +60,41 @@ if [ "${LIST:-0}" = 1 ]; then
 	exit 0
 fi
 
+# results.txt: one line per finished suite (NAME|RESULT|SECONDS|NOTE);
+# run.info: the commit, ISO and start of the run the results belong to.
+iso_id() { [ -f "$1" ] && stat -c '%s %Y' "$1"; }
+declare -A done_before=()
+if [ "$RESUME" = 1 ] && [ -f "$OUT/run.info" ] && [ -f "$OUT/results.txt" ]; then
+	if [ "$(sed -n 's/^iso_id=//p' "$OUT/run.info")" != "$(iso_id "$ISO")" ]; then
+		echo "run-all: --resume: $ISO is not the ISO of the interrupted run" >&2; exit 2
+	fi
+	while IFS= read -r r; do
+		IFS='|' read -r n res _ <<< "$r"
+		[ "$res" = pass ] && done_before[$n]=$r
+	done < "$OUT/results.txt"
+	: > "$OUT/results.txt"
+else
+	printf 'commit=%s\niso=%s\niso_id=%s\nstarted=%s\n' \
+		"$(git rev-parse --short HEAD 2>/dev/null)$(git diff --quiet 2>/dev/null || echo ' (with local changes)')" \
+		"$ISO" "$(iso_id "$ISO")" "$(date -u '+%Y-%m-%d %H:%M UTC')" > "$OUT/run.info"
+	: > "$OUT/results.txt"
+fi
+
 # A suite passed when it says so: the headless scripts end with "ALL CHECKS
 # PASSED", the QEMU scripts exit 0 (and print FAILED otherwise).
 passed() { # KIND LOG STATUS
 	if [ "$1" = headless ]; then grep -q '^ALL CHECKS PASSED' "$2"; else [ "$3" -eq 0 ] && ! grep -q '^FAILED' "$2"; fi
 }
 
-total_start=$(date +%s)
+resumed=${#done_before[@]}; [ "$resumed" -gt 0 ] || resumed=""
 for s in "${steps[@]}"; do
 	name=${s%%|*} rest=${s#*|} kind=${rest%%|*} cmd=${rest#*|}
 	[ -n "$ONLY" ] && [[ $ONLY != *",$name,"* ]] && continue
 	[ "$HEADLESS_ONLY" = 1 ] && [ "$kind" = qemu ] && continue
+	if [ -n "${done_before[$name]:-}" ]; then
+		echo "==> $name: passed before the interruption, kept"
+		results+=("${done_before[$name]}"); echo "${done_before[$name]}" >> "$OUT/results.txt"; continue
+	fi
 	if [ "$kind" = qemu ] && [ ! -f "$ISO" ]; then
 		results+=("$name|skipped|0|no ISO (build/build-iso.sh)"); continue
 	fi
@@ -95,17 +122,19 @@ for s in "${steps[@]}"; do
 	else note=$(grep -m1 -oE 'memory in use[^:]*: [0-9.]+ MiB|desktop idle: [0-9.]+ MiB in use' "$OUT/$name.log")
 	fi
 	results+=("$name|$res|$dt|${note}${fails:+; $fails}${retry:+; $retry}")
+	echo "${results[-1]}" >> "$OUT/results.txt"
 	echo "    $res in ${dt}s"
 done
 
 {
 	echo "# STRATA test run"
 	echo
-	echo "- date: $(date -u '+%Y-%m-%d %H:%M UTC')"
-	echo "- commit: $(git rev-parse --short HEAD 2>/dev/null)$(git diff --quiet 2>/dev/null || echo ' (with local changes)')"
+	echo "- started: $(sed -n 's/^started=//p' "$OUT/run.info"), finished $(date -u '+%Y-%m-%d %H:%M UTC')"
+	echo "- commit: $(sed -n 's/^commit=//p' "$OUT/run.info")"
 	echo "- ISO: ${ISO:-none} ($( [ -f "$ISO" ] && du -m "$ISO" | cut -f1 ) MiB)"
 	echo "- KVM: $( [ -w /dev/kvm ] && echo yes || echo 'no: QEMU emulates the CPU, times are several times too slow' )"
-	echo "- total: $(( ($(date +%s) - total_start) / 60 )) min"
+	total=0; for r in "${results[@]}"; do IFS='|' read -r _ _ dt _ <<< "$r"; total=$((total + dt)); done
+	echo "- total: $((total / 60)) min of testing${resumed:+ (resumed after an interruption: $resumed suites kept from before)}"
 	echo
 	echo "| Suite | Result | Time | Notes |"
 	echo "|---|---|---|---|"
