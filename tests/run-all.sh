@@ -76,10 +76,21 @@ for s in "${steps[@]}"; do
 	ISO=$ISO bash -c "$cmd" > "$OUT/$name.log" 2>&1
 	status=$?
 	dt=$(( $(date +%s) - t0 ))
+	retry=""
+	# The emulator crashing (not the guest failing) gets one more try with
+	# single-threaded TCG; the summary says so.
+	if [ "$kind" = qemu ] && ! passed "$kind" "$OUT/$name.log" "$status" && grep -q 'QEMU exited' "$OUT/$name.log"; then
+		mv "$OUT/$name.log" "$OUT/$name.crash.log"
+		echo "    QEMU crashed; retrying with single-threaded TCG"
+		STRATA_QEMU_TCG_THREAD=single ISO=$ISO bash -c "$cmd" > "$OUT/$name.log" 2>&1
+		status=$?
+		dt=$(( $(date +%s) - t0 ))
+		retry="QEMU crashed on the first try (host emulator, $name.crash.log); retried with single-threaded TCG"
+	fi
 	if passed "$kind" "$OUT/$name.log" "$status"; then res=pass; else res=FAIL; fi
 	checks=$(grep -cE '^ *PASS ' "$OUT/$name.log")
 	fails=$(grep -E '^ *FAIL |^FAILED' "$OUT/$name.log" | head -n 3 | sed 's/^ *//' | paste -sd';' -)
-	results+=("$name|$res|$dt|${checks} checks passed${fails:+; $fails}")
+	results+=("$name|$res|$dt|${checks} checks passed${fails:+; $fails}${retry:+; $retry}")
 	echo "    $res in ${dt}s"
 done
 

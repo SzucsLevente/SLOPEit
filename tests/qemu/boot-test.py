@@ -208,7 +208,9 @@ def qemu_command(args, tmp):
     kvm = os.access("/dev/kvm", os.R_OK | os.W_OK) and not args.no_kvm
     cmd = [binary,
            "-machine", "pc",          # i440FX: matches 2008-era chipsets better than q35
-           "-accel", "kvm" if kvm else "tcg,thread=multi",
+           # STRATA_QEMU_TCG_THREAD=single: run-all.sh retries with it when the
+           # emulator itself crashed (seen once with multi-threaded TCG).
+           "-accel", "kvm" if kvm else f"tcg,thread={os.environ.get('STRATA_QEMU_TCG_THREAD', 'multi')}",
            "-cpu", args.cpu,
            "-smp", str(args.smp),
            "-m", str(args.mem),
