@@ -376,19 +376,30 @@ static void login1_signal(GDBusConnection *c, const char *sender, const char *pa
 	}
 }
 
+/* (Re)arm the idle lock for shell->lock_after_min minutes (0 = never). */
+void idle_rearm(void)
+{
+	if (shell->idle) {
+		ext_idle_notification_v1_destroy(shell->idle);
+		shell->idle = NULL;
+	}
+	if (shell->lock_after_min <= 0)
+		return;
+	if (!shell->idle_notifier)
+		shell->idle_notifier = sui_app_bind(shell->app, &ext_idle_notifier_v1_interface, 1);
+	struct wl_seat *seat = sui_app_seat(shell->app);
+	if (shell->idle_notifier && seat) {
+		/* Idle inhibitors (video players) hold this back: the
+		 * compositor does not count time while one is active. */
+		shell->idle = ext_idle_notifier_v1_get_idle_notification(shell->idle_notifier,
+									 (uint32_t)shell->lock_after_min * 60000, seat);
+		ext_idle_notification_v1_add_listener(shell->idle, &idle_listener, NULL);
+	}
+}
+
 void idle_init(void)
 {
-	if (shell->lock_after_min > 0) {
-		shell->idle_notifier = sui_app_bind(shell->app, &ext_idle_notifier_v1_interface, 1);
-		struct wl_seat *seat = sui_app_seat(shell->app);
-		if (shell->idle_notifier && seat) {
-			/* Idle inhibitors (video players) hold this back: the
-			 * compositor does not count time while one is active. */
-			shell->idle = ext_idle_notifier_v1_get_idle_notification(shell->idle_notifier,
-										 (uint32_t)shell->lock_after_min * 60000, seat);
-			ext_idle_notification_v1_add_listener(shell->idle, &idle_listener, NULL);
-		}
-	}
+	idle_rearm();
 	if (!shell->system_bus)
 		return;
 	GVariant *v = g_dbus_connection_call_sync(shell->system_bus, "org.freedesktop.login1", "/org/freedesktop/login1",

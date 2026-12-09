@@ -326,12 +326,16 @@ static void activate(struct lens_row *r, bool alt)
 		frecency_bump(ROW_SETTING, r->arg);
 		if (r->arg[0] == '!') {
 			shell_action(r->arg + 1, NULL); /* a direct toggle */
-		} else if (access("/usr/bin/strata-settings", X_OK) == 0) {
-			snprintf(cmd, sizeof cmd, "strata-settings --page %s", r->arg);
-			shell_exec(cmd);
-		} else
-			notify_local("Settings", "The Settings app arrives in Phase 5",
-				     "This entry will open it on the right page.", 1);
+		} else {
+			char *prog = g_find_program_in_path("strata-settings");
+			if (prog) {
+				snprintf(cmd, sizeof cmd, "strata-settings --page %s", r->arg);
+				shell_exec(cmd);
+			} else
+				notify_local("Settings", "Settings is not installed",
+					     "Install the strata-settings package.", 1);
+			g_free(prog);
+		}
 		break;
 	case ROW_COMMAND:
 		if (alt) {

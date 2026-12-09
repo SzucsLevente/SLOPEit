@@ -1,0 +1,398 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# strata-install-backend: puts the running live system onto a disk.
+#
+#   strata-install-backend disks            disks to install on, one per line:
+#                                           DEVICE|BYTES|MODEL|TRANSPORT|FREE-BYTES
+#   strata-install-backend parts DISK       partitions: DEVICE|BYTES|FSTYPE|LABEL
+#   strata-install-backend install ANSWERS  install; passwords on stdin
+#
+# ANSWERS is a KEY=VALUE file (read, never executed):
+#   MODE=erase|free|partition  DISK=/dev/sda  PART=/dev/sda3  ENCRYPT=yes|no
+#   FULLNAME=  LOGIN=  HOSTNAME=  TIMEZONE=Europe/Budapest  LOCALE=en_US.UTF-8
+#   KEYMAP=us  KEYVARIANT=  AUTOLOGIN=yes|no  SWAPFILE=yes|no
+#   CONSOLE=screen|serial   (serial: also on ttyS0, for machines without a screen)
+# Standard input: the account password on the first line, the disk
+# encryption passphrase on the second (ENCRYPT=yes).
+#
+# Progress for the front end: "P <percent> <text>" lines; anything else is
+# the log. A failure ends with "E <text>" and a non-zero status.
+#
+# Scope (ARCHITECTURE.md T10): whole disk, free space, or one existing
+# partition; BIOS and UEFI (64- and 32-bit); optional LUKS2 with PBKDF2.
+# No resizing of existing partitions.
+set -eu
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
+
+TARGET=/target
+MIN_BYTES=$((12 * 1000 * 1000 * 1000))
+SQUASHFS=${STRATA_SQUASHFS:-/run/live/medium/live/filesystem.squashfs}
+POOL=/usr/share/strata/install-pool
+
+progress() { echo "P $1 $2"; }
+fail() { echo "E $*"; exit 1; }
+[ "$(id -u)" -eq 0 ] || fail "the installer must run as root"
+
+# The disk the live system runs from is never offered.
+live_disk() {
+	src=$(findmnt -n -o SOURCE /run/live/medium 2>/dev/null || true)
+	[ -n "$src" ] && lsblk -n -o PKNAME "$src" 2>/dev/null | head -n 1
+}
+
+free_bytes() { # DISK: the largest unpartitioned region in bytes (0 for an empty label too small)
+	if ! sfdisk -d "$1" >/dev/null 2>&1; then
+		blockdev --getsize64 "$1"   # no partition table: all of it
+		return
+	fi
+	sfdisk -F --bytes "$1" 2>/dev/null | awk 'NR > 1 && $4 ~ /^[0-9]+$/ { if ($4 > m) m = $4 } END { print m + 0 }'
+}
+
+# lsblk -P prints KEY="value" pairs with unsafe characters hex-escaped
+# (\x22, \x24 ...). Values are cut out with sed, never evaluated: a USB
+# stick chooses its own model name. Spaces are restored, other escapes and
+# the "|" separator removed.
+field() { # LINE KEY
+	printf '%s\n' "$1" | sed -n "s/.*\(^\| \)$2=\"\([^\"]*\)\".*/\2/p" |
+		sed -e 's/\\x20/ /g' -e 's/\\x[0-9a-fA-F][0-9a-fA-F]//g' -e 's/|//g'
+}
+
+cmd_disks() {
+	skip=$(live_disk)
+	lsblk -d -b -n -P -o NAME,SIZE,TYPE,RO,TRAN,MODEL | while IFS= read -r l; do
+		name=$(field "$l" NAME); size=$(field "$l" SIZE)
+		[ "$(field "$l" TYPE)" = disk ] && [ "$(field "$l" RO)" = 0 ] || continue
+		case "$name" in loop*|zram*|sr*|ram*|'') continue ;; esac
+		[ "$name" = "$skip" ] && continue
+		[ "$size" -ge "$MIN_BYTES" ] 2>/dev/null || continue
+		model=$(field "$l" MODEL)
+		echo "/dev/$name|$size|${model:-disk}|$(field "$l" TRAN)|$(free_bytes "/dev/$name")"
+	done
+}
+
+cmd_parts() {
+	lsblk -b -n -P -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,LABEL "$1" | while IFS= read -r l; do
+		size=$(field "$l" SIZE)
+		[ "$(field "$l" TYPE)" = part ] && [ -z "$(field "$l" MOUNTPOINT)" ] || continue
+		[ "$size" -ge "$MIN_BYTES" ] 2>/dev/null || continue
+		echo "/dev/$(field "$l" NAME)|$size|$(field "$l" FSTYPE)|$(field "$l" LABEL)"
+	done
+}
+
+# --------------------------------------------------------------------- answers
+
+read_answers() {
+	MODE= DISK= PART= ENCRYPT=no FULLNAME= LOGIN= HOSTNAME= TIMEZONE=UTC LOCALE=en_US.UTF-8
+	KEYMAP=us KEYVARIANT= AUTOLOGIN=no SWAPFILE=no CONSOLE=screen
+	while IFS= read -r line || [ -n "$line" ]; do
+		key=${line%%=*}; val=${line#*=}
+		case "$key" in
+			MODE) MODE=$val ;; DISK) DISK=$val ;; PART) PART=$val ;; ENCRYPT) ENCRYPT=$val ;;
+			FULLNAME) FULLNAME=$val ;; LOGIN) LOGIN=$val ;; HOSTNAME) HOSTNAME=$val ;;
+			TIMEZONE) TIMEZONE=$val ;; LOCALE) LOCALE=$val ;; KEYMAP) KEYMAP=$val ;;
+			KEYVARIANT) KEYVARIANT=$val ;; AUTOLOGIN) AUTOLOGIN=$val ;; SWAPFILE) SWAPFILE=$val ;;
+			CONSOLE) CONSOLE=$val ;;
+			''|\#*) ;;
+			*) fail "unknown answer $key" ;;
+		esac
+	done < "$1"
+	case "$MODE" in erase|free|partition) ;; *) fail "MODE must be erase, free or partition" ;; esac
+	[ -b "$DISK" ] || fail "no disk $DISK"
+	[ "$MODE" != partition ] || [ -b "$PART" ] || fail "no partition $PART"
+	[ "$MODE" != partition ] || [ "$ENCRYPT" = no ] || fail "encryption needs the whole disk or free space"
+	printf '%s' "$LOGIN" | grep -Eq '^[a-z][-a-z0-9_]{0,31}$' || fail "invalid user name '$LOGIN'"
+	printf '%s' "$HOSTNAME" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$' || fail "invalid computer name"
+	case "$FULLNAME" in *:*|*,*) fail "the full name may not contain ':' or ','" ;; esac
+	[ -f "/usr/share/zoneinfo/$TIMEZONE" ] || fail "unknown time zone $TIMEZONE"
+	printf '%s' "$KEYMAP$KEYVARIANT" | grep -Eq '^[a-z0-9_,()-]*$' || fail "invalid keyboard layout"
+	IFS= read -r PASSWORD || true
+	[ -n "${PASSWORD:-}" ] || fail "no account password on standard input"
+	if [ "$ENCRYPT" = yes ]; then
+		IFS= read -r PASSPHRASE || true
+		[ -n "${PASSPHRASE:-}" ] || fail "no encryption passphrase on standard input"
+	fi
+	[ -f "$SQUASHFS" ] || fail "the live system image is missing ($SQUASHFS)"
+}
+
+# ------------------------------------------------------------------- firmware
+
+detect_firmware() {
+	if [ -d /sys/firmware/efi ]; then
+		if [ "$(cat /sys/firmware/efi/fw_platform_size 2>/dev/null)" = 32 ]; then
+			FW=uefi32 GRUB_TARGET=i386-efi GRUB_PKG=grub-efi-ia32
+		else
+			FW=uefi GRUB_TARGET=x86_64-efi GRUB_PKG=grub-efi-amd64
+		fi
+	else
+		FW=bios GRUB_TARGET=i386-pc GRUB_PKG=grub-pc
+	fi
+}
+
+part_dev() { # DISK N: /dev/sda1, /dev/nvme0n1p1, /dev/mmcblk0p1
+	case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "$1$2" ;; esac
+}
+
+wait_dev() { udevadm settle 2>/dev/null || true; i=0; while [ ! -b "$1" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -b "$1" ]; }
+
+# ------------------------------------------------------------------ partitions
+
+ESP= BOOT= ROOT=
+GPT_ESP=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+GPT_BIOS=21686148-6449-6E6F-744E-656564454649
+GPT_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+
+partition_erase() {
+	progress 2 "Preparing $DISK"
+	wipefs -a -q "$DISK"
+	size=$(blockdev --getsize64 "$DISK")
+	# Old BIOSes (2008) can refuse to boot from GPT: MBR below 2 TiB.
+	if [ "$FW" = bios ] && [ "$size" -lt $((2 * 1024 * 1024 * 1024 * 1024)) ]; then
+		label=dos
+	else
+		label=gpt
+	fi
+	{
+		echo "label: $label"
+		if [ "$label" = gpt ]; then
+			[ "$FW" = bios ] && echo "size=1MiB, type=$GPT_BIOS"
+			[ "$FW" != bios ] && echo "size=512MiB, type=$GPT_ESP, name=EFI"
+			[ "$ENCRYPT" = yes ] && echo "size=1GiB, type=$GPT_LINUX, name=boot"
+			echo "type=$GPT_LINUX, name=STRATA"
+		else
+			[ "$ENCRYPT" = yes ] && echo "size=1GiB, type=83, bootable"
+			if [ "$ENCRYPT" = yes ]; then echo "type=83"; else echo "type=83, bootable"; fi
+		fi
+	} | sfdisk -q -W always "$DISK"
+	udevadm settle 2>/dev/null || true
+	n=1
+	if [ "$label" = gpt ]; then
+		[ "$FW" = bios ] && n=2
+		if [ "$FW" != bios ]; then ESP=$(part_dev "$DISK" 1); n=2; fi
+	fi
+	if [ "$ENCRYPT" = yes ]; then BOOT=$(part_dev "$DISK" $n); n=$((n + 1)); fi
+	ROOT=$(part_dev "$DISK" $n)
+	if [ -n "$ESP" ]; then wait_dev "$ESP" && mkfs.vfat -F 32 -n EFI "$ESP" >/dev/null; fi
+}
+
+partition_free() {
+	progress 2 "Making room in the free space of $DISK"
+	if ! sfdisk -d "$DISK" >/dev/null 2>&1; then
+		partition_erase   # no partition table at all: same as an empty disk
+		return
+	fi
+	label=$(sfdisk -d "$DISK" | awk '/^label:/ { print $2 }')
+	start=$(sfdisk -F "$DISK" | awk 'NR > 1 && $3 ~ /^[0-9]+$/ { if ($3 > m) { m = $3; s = $1 } } END { print s }')
+	sectors=$(sfdisk -F "$DISK" | awk 'NR > 1 && $3 ~ /^[0-9]+$/ { if ($3 > m) m = $3 } END { print m }')
+	[ -n "$start" ] && [ "$((sectors * 512))" -ge "$MIN_BYTES" ] || fail "less than 12 GB of free space on $DISK"
+	before=$(lsblk -n -o NAME "$DISK" | wc -l)
+	if [ "$FW" != bios ]; then
+		# Reuse the EFI system partition already on the disk (Windows made one).
+		ESP=$(lsblk -n -p -o NAME,PARTTYPE "$DISK" | awk 'tolower($2) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" { print $1; exit }')
+		[ -n "$ESP" ] || fail "no EFI system partition on $DISK: choose \"Erase the disk\""
+	fi
+	type=$([ "$label" = gpt ] && echo "$GPT_LINUX" || echo 83)
+	{
+		if [ "$ENCRYPT" = yes ]; then
+			echo "start=$start, size=1GiB, type=$type"
+			echo "type=$type"
+		else
+			echo "start=$start, type=$type"
+		fi
+	} | sfdisk -q --append -W always "$DISK" || fail "no room for new partitions on $DISK (an MBR disk holds four)"
+	udevadm settle 2>/dev/null || true
+	# The new partitions are the last ones by number.
+	parts=$(lsblk -n -p -r -o NAME,TYPE "$DISK" | awk '$2 == "part" { print $1 }' | sort -V)
+	if [ "$ENCRYPT" = yes ]; then
+		BOOT=$(echo "$parts" | tail -n 2 | head -n 1)
+	fi
+	ROOT=$(echo "$parts" | tail -n 1)
+	[ "$(lsblk -n -o NAME "$DISK" | wc -l)" -gt "$before" ] || fail "the partitions were not created"
+}
+
+partition_existing() {
+	ROOT=$PART
+	findmnt -n "$ROOT" >/dev/null && fail "$ROOT is in use"
+	if [ "$FW" != bios ]; then
+		ESP=$(lsblk -n -p -o NAME,PARTTYPE "$DISK" | awk 'tolower($2) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" { print $1; exit }')
+		[ -n "$ESP" ] || fail "no EFI system partition on $DISK"
+	fi
+	wipefs -a -q "$ROOT"
+}
+
+# ------------------------------------------------------------------- the install
+
+ROOTDEV=
+cleanup() {
+	for m in $TARGET/boot/efi $TARGET/boot $TARGET/dev/pts $TARGET/dev $TARGET/proc $TARGET/sys/firmware/efi/efivars \
+		 $TARGET/sys $TARGET/run $TARGET; do
+		mountpoint -q "$m" 2>/dev/null && umount -l "$m" 2>/dev/null || true
+	done
+	[ -e /dev/mapper/strata-root ] && cryptsetup close strata-root 2>/dev/null || true
+}
+
+in_target() { chroot "$TARGET" "$@"; }
+
+cmd_install() {
+	read_answers "$1"
+	detect_firmware
+	trap cleanup EXIT
+	cleanup
+	progress 1 "Starting ($FW firmware)"
+	# Release swap on the target disk only: zram stays, a 1 GB machine needs it
+	# while the system is copied.
+	for sw in $(swapon --noheadings --raw --show=NAME 2>/dev/null); do
+		case "$sw" in "$DISK"*) swapoff "$sw" ;; esac
+	done
+	case "$MODE" in
+		erase) partition_erase ;;
+		free) partition_free ;;
+		partition) partition_existing ;;
+	esac
+	wait_dev "$ROOT" || fail "partition $ROOT did not appear"
+
+	ROOTDEV=$ROOT
+	if [ "$ENCRYPT" = yes ]; then
+		progress 6 "Encrypting the disk"
+		# PBKDF2, not Argon2: Argon2 would need about 1 GB of memory to
+		# unlock, more than many of these computers have (T10).
+		printf '%s' "$PASSPHRASE" | cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 \
+			--iter-time 2000 --label strata-root "$ROOT" -
+		printf '%s' "$PASSPHRASE" | cryptsetup open --key-file - "$ROOT" strata-root
+		ROOTDEV=/dev/mapper/strata-root
+		mkfs.ext4 -q -F -L boot "$BOOT"
+	fi
+	progress 8 "Formatting"
+	mkfs.ext4 -q -F -L STRATA "$ROOTDEV"
+	mkdir -p "$TARGET"
+	mount -o noatime "$ROOTDEV" "$TARGET"
+	if [ -n "$BOOT" ]; then mkdir -p "$TARGET/boot"; mount "$BOOT" "$TARGET/boot"; fi
+
+	progress 10 "Copying the system"
+	# unsquashfs -percentage prints one number per line.
+	unsquashfs -f -d "$TARGET" -percentage "$SQUASHFS" 2>/dev/null | while read -r pct; do
+		case "$pct" in *[!0-9]*|'') continue ;; esac
+		progress $((10 + pct * 60 / 100)) "Copying the system ($pct %)"
+	done
+	[ -x "$TARGET/usr/bin/strata-wm" ] || fail "copying the system failed"
+	if [ -n "$ESP" ]; then mkdir -p "$TARGET/boot/efi"; mount "$ESP" "$TARGET/boot/efi"; fi
+	for d in dev dev/pts proc sys run; do mount --bind "/$d" "$TARGET/$d"; done
+	[ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$TARGET/sys/firmware/efi/efivars" 2>/dev/null || true
+
+	progress 72 "Setting up the system"
+	uuid_root=$(blkid -s UUID -o value "$ROOTDEV")
+	{
+		echo "# /etc/fstab: written by the STRATA installer."
+		echo "UUID=$uuid_root  /  ext4  noatime,errors=remount-ro  0  1"
+		[ -n "$BOOT" ] && echo "UUID=$(blkid -s UUID -o value "$BOOT")  /boot  ext4  noatime  0  2"
+		[ -n "$ESP" ] && echo "UUID=$(blkid -s UUID -o value "$ESP")  /boot/efi  vfat  umask=0077  0  1"
+	} > "$TARGET/etc/fstab"
+	if [ "$ENCRYPT" = yes ]; then
+		echo "strata-root  UUID=$(blkid -s UUID -o value "$ROOT")  none  luks,discard" > "$TARGET/etc/crypttab"
+	fi
+
+	# The live system's own parts go; nothing is downloaded.
+	in_target apt-get -y -q purge live-boot live-boot-initramfs-tools live-config live-config-systemd \
+		live-tools user-setup strata-install >/dev/null 2>&1 || true
+	# live-config's password-less sudo and polkit rules are written at boot
+	# of the live system, not into its image: nothing to remove for them.
+	# Installed systems keep only the modules this machine needs in the
+	# initramfs (ARCHITECTURE.md §5.2).
+	printf '# Installed system: modules this computer uses.\nMODULES=dep\n' > "$TARGET/etc/initramfs-tools/conf.d/91-strata-installed"
+
+	progress 75 "Language, keyboard and time"
+	echo "$HOSTNAME" > "$TARGET/etc/hostname"
+	printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' "$HOSTNAME" > "$TARGET/etc/hosts"
+	ln -sf "/usr/share/zoneinfo/$TIMEZONE" "$TARGET/etc/localtime"
+	echo "$TIMEZONE" > "$TARGET/etc/timezone"
+	if [ -f "$TARGET/etc/locale.gen" ] && ! grep -q "^$LOCALE " "$TARGET/etc/locale.gen"; then
+		sed -i "s/^# *\($LOCALE .*\)/\1/" "$TARGET/etc/locale.gen"
+		in_target locale-gen >/dev/null 2>&1 || true
+	fi
+	echo "LANG=$LOCALE" > "$TARGET/etc/default/locale"
+	sed -i -e "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$KEYMAP\"/" -e "s/^XKBVARIANT=.*/XKBVARIANT=\"$KEYVARIANT\"/" \
+		"$TARGET/etc/default/keyboard" 2>/dev/null || true
+	mkdir -p "$TARGET/etc/strata"
+	printf '# System-wide STRATA settings (written by the installer).\n[keyboard]\nlayout = %s\nvariant = %s\n' \
+		"$KEYMAP" "$KEYVARIANT" > "$TARGET/etc/strata/strata.conf"
+	in_target systemd-machine-id-setup >/dev/null 2>&1 || true
+
+	progress 78 "Your account"
+	in_target useradd --create-home --shell /bin/bash --comment "$FULLNAME" "$LOGIN"
+	for g in sudo audio video plugdev netdev bluetooth lpadmin scanner users; do
+		in_target getent group "$g" >/dev/null && in_target usermod -aG "$g" "$LOGIN"
+	done
+	printf '%s:%s\n' "$LOGIN" "$PASSWORD" | in_target chpasswd
+	in_target passwd -l root >/dev/null   # administrators use sudo
+	# The login screen: no live autologin; the person's own if asked for.
+	conf=$TARGET/etc/greetd/strata.toml
+	if [ -f "$conf" ]; then
+		awk '/^\[initial_session\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip' "$conf" |
+			grep -v -e '^# Live system only' > "$conf.new"
+		if [ "$AUTOLOGIN" = yes ]; then
+			printf '\n# Log in %s without a password (Settings > Users).\n[initial_session]\ncommand = "strata-session"\nuser = "%s"\n' \
+				"$LOGIN" "$LOGIN" >> "$conf.new"
+		fi
+		cat -s "$conf.new" > "$conf" && rm -f "$conf.new"
+	fi
+
+	if [ "$SWAPFILE" = yes ]; then
+		progress 80 "Swap file for hibernation"
+		mem=$(awk '/^MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
+		dd if=/dev/zero of="$TARGET/swapfile" bs=1M count="$mem" status=none
+		chmod 600 "$TARGET/swapfile"
+		mkswap "$TARGET/swapfile" >/dev/null
+		echo "/swapfile  none  swap  sw  0  0" >> "$TARGET/etc/fstab"
+		offset=$(filefrag -v "$TARGET/swapfile" | awk '$1 == "0:" { sub(/\.\./, "", $4); print $4 + 0; exit }')
+		echo "RESUME=UUID=$uuid_root" > "$TARGET/etc/initramfs-tools/conf.d/resume"
+		printf 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX resume=UUID=%s resume_offset=%s"\n' "$uuid_root" "$offset" \
+			> "$TARGET/etc/default/grub.d/92-strata-resume.cfg"
+	fi
+
+	if [ "$CONSOLE" = serial ]; then
+		printf '# Console on the first serial port as well (installer: CONSOLE=serial).\nGRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX console=tty0 console=ttyS0,115200n8"\nGRUB_TERMINAL="console serial"\nGRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"\n' \
+			> "$TARGET/etc/default/grub.d/93-strata-console.cfg"
+	fi
+
+	progress 82 "Boot files (initramfs)"
+	in_target update-initramfs -u -k all >/dev/null
+
+	progress 90 "Boot loader ($FW)"
+	# The GRUB package for this firmware keeps the boot menu current when
+	# kernels update; it travels on the live system.
+	deb=$(ls "$TARGET$POOL/${GRUB_PKG}_"*.deb 2>/dev/null | head -n 1)
+	if [ -n "$deb" ]; then
+		if [ "$FW" = bios ]; then
+			echo "grub-pc grub-pc/install_devices multiselect $DISK" | in_target debconf-set-selections
+		else
+			echo "$GRUB_PKG grub2/force_efi_extra_removable boolean true" | in_target debconf-set-selections
+		fi
+		in_target dpkg -i "${deb#"$TARGET"}" || true
+	fi
+	# Without it the first kernel update leaves a boot menu that points at a
+	# removed kernel: stop here rather than finish with a time bomb.
+	[ "$(in_target dpkg-query -W -f='${db:Status-Status}' "$GRUB_PKG" 2>/dev/null)" = installed ] ||
+		fail "the boot loader package $GRUB_PKG could not be installed"
+	rm -rf "${TARGET:?}$POOL"
+	if [ "$FW" = bios ]; then
+		in_target grub-install --target=i386-pc "$DISK"
+	else
+		# Also the removable path (EFI/BOOT/BOOTX64.EFI): some firmware
+		# forgets its boot entries.
+		in_target grub-install --target="$GRUB_TARGET" --efi-directory=/boot/efi --bootloader-id=STRATA \
+			--force-extra-removable 2>&1 | grep -v "EFI variables are not supported" || true
+		[ -e "$TARGET/boot/efi/EFI/STRATA" ] || [ -e "$TARGET/boot/efi/EFI/BOOT" ] || fail "the boot loader was not installed"
+	fi
+	in_target update-grub >/dev/null 2>&1
+
+	progress 97 "Finishing"
+	sync
+	cleanup
+	trap - EXIT
+	progress 100 "STRATA is installed"
+}
+
+case "${1:-}" in
+	disks) cmd_disks ;;
+	parts) [ -b "${2:-}" ] || fail "parts DISK"; cmd_parts "$2" ;;
+	install) [ -f "${2:-}" ] || fail "install ANSWERS-FILE"; cmd_install "$2" ;;
+	*) echo "usage: strata-install-backend disks | parts DISK | install ANSWERS" >&2; exit 2 ;;
+esac

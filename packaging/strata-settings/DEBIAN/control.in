@@ -1,0 +1,14 @@
+Package: strata-settings
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: x11
+Priority: optional
+Depends: @SHLIBS@, strata-wm (= @VERSION@), strata-theme (= @VERSION@), pkexec, polkitd, wlr-randr
+Recommends: strata-shell
+Description: STRATA Settings
+ One window with fifteen numbered pages: network (ConnMan), Bluetooth (BlueZ),
+ display, sound (PipeWire), appearance, performance and low-end mode, keyboard
+ and mouse, accessibility, power, printers (CUPS), users, updates, software,
+ date and time, about. System changes go through strata-admin, a root helper
+ with a fixed list of operations, approved by polkit.

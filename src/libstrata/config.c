@@ -5,6 +5,8 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <langinfo.h>
+#include <locale.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -105,6 +107,10 @@ int strata_config_load(struct strata_config *c)
 	if (strata_find_data_file("defaults/strata.conf", path, sizeof path) &&
 	    strata_ini_load(&c->ini, path) == 0)
 		found++;
+	/* System-wide choices (the installer writes the keyboard layout here):
+	 * between the packaged defaults and the person's own file. */
+	if (!getenv("STRATA_DATA_DIR") && strata_ini_load(&c->ini, "/etc/strata/strata.conf") == 0)
+		found++;
 	strata_config_path("strata.conf", path, sizeof path);
 	if (strata_ini_load(&c->ini, path) == 0)
 		found++;
@@ -196,4 +202,24 @@ int strata_config_write_user(const char *section, const char *key, const char *v
 		return -1;
 	}
 	return 0;
+}
+
+bool strata_clock_12h(const struct strata_config *c)
+{
+	const char *f = strata_config_get(c, "clock", "format", "auto");
+	if (!strcmp(f, "12h"))
+		return true;
+	if (strcmp(f, "auto"))
+		return false;
+	/* The locale's time format uses AM/PM (en_US: "%r"/"%I:%M:%S %p"). */
+	const char *saved = setlocale(LC_TIME, NULL);
+	char *keep = saved ? strdup(saved) : NULL;
+	setlocale(LC_TIME, "");
+	const char *t = nl_langinfo(T_FMT);
+	bool twelve = t && (strstr(t, "%p") || strstr(t, "%r") || strstr(t, "%I") || strstr(t, "%l"));
+	if (keep) {
+		setlocale(LC_TIME, keep);
+		free(keep);
+	}
+	return twelve;
 }

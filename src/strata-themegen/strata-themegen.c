@@ -40,6 +40,7 @@
 static bool quiet;
 static double text_scale = 1.0;
 static bool toolkit_animations = true;
+static int cursor_size = 24;
 
 struct buf {
 	char *s;
@@ -140,6 +141,11 @@ static bool lookup(const struct strata_theme *t, const char *path, struct val *v
 			v->num = strata_parse_double(n, 13, 1, 500) * text_scale;
 			return true;
 		}
+	}
+	if (!strcmp(path, "cursor.size")) {
+		v->kind = V_NUM;
+		v->num = cursor_size;
+		return true;
 	}
 	if (!strcmp(path, "motion.toolkit")) {
 		snprintf(v->str, sizeof v->str, "%s", toolkit_animations ? "true" : "false");
@@ -505,6 +511,7 @@ int main(int argc, char **argv)
 	struct strata_config cfg;
 	strata_config_load(&cfg);
 	text_scale = cfg.text_scale;
+	cursor_size = strata_parse_int(strata_config_get(&cfg, "appearance", "cursor-size", "24"), 24, 16, 96);
 	/* GTK/Qt animations follow STRATA's tier: only FULL keeps them. */
 	const char *tier = getenv("STRATA_VISUAL_TIER");
 	toolkit_animations = !cfg.reduce_motion && cfg.visual_mode != STRATA_VISUAL_STILL &&

@@ -99,6 +99,14 @@ check "shell connected to strata-shell-v1" wait_for 3 sh -c "grep -q strata-shel
 # The card is up once the shell has drawn the Spine outline for rule 1;
 # under a sanitizer or a loaded machine that takes a moment.
 shot 01-first-run 1.5
+# Keys go to the newest keyboard-exclusive surface: a lens opened over the
+# first-run card gets the typing, not the card underneath.
+strata-ctl lens
+sleep 0.6
+key "= 6*7"
+key -k Return
+check "the newest overlay (lens over the first-run card) gets the keys" wait_for 3 sh -c '[ "$(wl-paste -n 2>/dev/null)" = "42" ]'
+key -k Escape
 key -k Return
 shot 02-first-run-rule2 0.3
 for _ in 1 2 3 4 5 6; do   # the remaining rules; extra presses go nowhere

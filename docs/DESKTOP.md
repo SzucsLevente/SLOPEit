@@ -175,7 +175,7 @@ the close animation moved to Phase 6.
 | Window close animation (needs a snapshot of the last frame) | Phase 6 |
 | Magnifier zoom, sticky keys, slow keys | Phase 6 |
 | Touchscreens, drawing tablets, pointer constraints (games), input methods (text-input/input-method) | Phase 6 |
-| Display settings made with `wlr-randr` are not saved | Phase 5 (Settings) |
+| Display settings made with `wlr-randr` are not saved | **done in Phase 5**: Settings › Display writes `[output:NAME]` ([SETTINGS.md](SETTINGS.md) §5) |
 | GTK 3 theme covers colours and key widgets only; libadwaita takes colours only | Phase 6 |
 | foot and Qt programs pick up a new theme when they next start | Phase 6 (documented limitation) |
 | Multi-monitor: implemented (levels per output, swap on `level`), tested with one output only | Phase 7 |

@@ -6,6 +6,8 @@ strata-theme
 strata-fonts
 strata-shell                # Spine, lens, strata, notifications, lock screen
 strata-greet                # login screen (greetd)
+strata-settings             # Settings app, strata-admin helper
+strata-install              # the installer (removed from installed systems)
 greetd
 wl-clipboard                # copy from the lens, clipboard history
 xdg-utils                   # xdg-open for files and links from the lens

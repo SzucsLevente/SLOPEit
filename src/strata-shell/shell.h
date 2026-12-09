@@ -270,5 +270,6 @@ void clock_text(char *hh, char *mm, char *date, size_t n);
 void help_toggle(void);
 void firstrun_maybe_show(void);
 void idle_init(void);
+void idle_rearm(void);
 
 #endif

@@ -129,6 +129,8 @@ const char *strata_visual_mode_name(enum strata_visual_mode m);
 /* Set SECTION.KEY = VALUE in the user's strata.conf, keeping everything else
  * (other keys, comments, order). An empty VALUE removes the key. Returns 0. */
 int strata_config_write_user(const char *section, const char *key, const char *value);
+/* [clock] format: 24h | 12h | auto (auto follows the locale's LC_TIME). */
+bool strata_clock_12h(const struct strata_config *c);
 
 /* ----------------------------------------------------------------- paths */
 

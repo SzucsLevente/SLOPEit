@@ -220,6 +220,26 @@ static void add_keyboard(struct server *s, struct wlr_keyboard *wkb)
 
 /* ---------------------------------------------------------------- pointer */
 
+/* [appearance] cursor-size (24-96, Settings > Accessibility). Programs started
+ * afterwards inherit XCURSOR_SIZE; the pointer over the desktop and over
+ * clients using cursor-shape changes at once. */
+void cursor_apply_config(struct server *s)
+{
+	int size = strata_parse_int(strata_config_get(&s->config, "appearance", "cursor-size", "24"), 24, 16, 96);
+	char v[16];
+	snprintf(v, sizeof v, "%d", size);
+	setenv("XCURSOR_SIZE", v, 1);
+	if (s->xcursor && s->cursor_size == size)
+		return;
+	struct wlr_xcursor_manager *old = s->xcursor;
+	s->xcursor = wlr_xcursor_manager_create(getenv("XCURSOR_THEME"), size);
+	s->cursor_size = size;
+	if (old) {
+		wlr_cursor_set_xcursor(s->cursor, s->xcursor, "default");
+		wlr_xcursor_manager_destroy(old);
+	}
+}
+
 static void configure_pointer(struct server *s, struct wlr_input_device *dev)
 {
 	if (!wlr_input_device_is_libinput(dev))
@@ -239,6 +259,29 @@ static void configure_pointer(struct server *s, struct wlr_input_device *dev)
 			strata_parse_double(strata_config_get(&s->config, "pointer", "accel", NULL), 0.0, -1.0, 1.0));
 }
 
+/* Pointer devices, so a reload can apply new speed/tap/scroll settings. */
+struct pointer_dev {
+	struct wl_list link;
+	struct wlr_input_device *dev;
+	struct wl_listener destroy;
+};
+
+static void pointer_dev_destroy(struct wl_listener *l, void *data)
+{
+	(void)data;
+	struct pointer_dev *p = wl_container_of(l, p, destroy);
+	wl_list_remove(&p->destroy.link);
+	wl_list_remove(&p->link);
+	free(p);
+}
+
+void input_apply_pointer_config(struct server *s)
+{
+	struct pointer_dev *p;
+	wl_list_for_each(p, &s->pointers, link)
+		configure_pointer(s, p->dev);
+}
+
 static void new_input(struct wl_listener *l, void *data)
 {
 	struct server *s = wl_container_of(l, s, new_input);
@@ -248,10 +291,16 @@ static void new_input(struct wl_listener *l, void *data)
 		add_keyboard(s, wlr_keyboard_from_input_device(dev));
 		break;
 	case WLR_INPUT_DEVICE_POINTER:
-	case WLR_INPUT_DEVICE_TOUCH:
+	case WLR_INPUT_DEVICE_TOUCH: {
 		configure_pointer(s, dev);
 		wlr_cursor_attach_input_device(s->cursor, dev);
+		struct pointer_dev *p = calloc(1, sizeof *p);
+		p->dev = dev;
+		p->destroy.notify = pointer_dev_destroy;
+		wl_signal_add(&dev->events.destroy, &p->destroy);
+		wl_list_insert(&s->pointers, &p->link);
 		break;
+	}
 	default:
 		break;
 	}
@@ -520,9 +569,7 @@ void input_init(struct server *s)
 	s->seat = wlr_seat_create(s->display, "seat0");
 	s->cursor = wlr_cursor_create();
 	wlr_cursor_attach_output_layout(s->cursor, s->layout);
-	const char *theme = getenv("XCURSOR_THEME");
-	const char *size = getenv("XCURSOR_SIZE");
-	s->xcursor = wlr_xcursor_manager_create(theme, size ? atoi(size) : 24);
+	cursor_apply_config(s);
 
 	s->new_input.notify = new_input;
 	wl_signal_add(&s->backend->events.new_input, &s->new_input);

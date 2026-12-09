@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System settings
+Comment=Network, display, appearance, performance, users, updates and more
+Exec=strata-settings
+Icon=preferences-system
+Categories=Settings;System;
+Keywords=preferences;configuration;wifi;display;theme;users;updates;
+StartupNotify=false

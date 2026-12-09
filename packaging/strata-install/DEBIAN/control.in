@@ -1,0 +1,11 @@
+Package: strata-install
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: admin
+Priority: optional
+Depends: @SHLIBS@, strata-theme (= @VERSION@), pkexec, polkitd, cryptsetup, cryptsetup-initramfs, fdisk, dosfstools, e2fsprogs, squashfs-tools, efibootmgr
+Description: STRATA installer
+ Puts the running STRATA live system onto a disk: the whole disk, its free
+ space or one existing partition; BIOS and UEFI; optional disk encryption
+ (LUKS2). The installed system does not keep this package.

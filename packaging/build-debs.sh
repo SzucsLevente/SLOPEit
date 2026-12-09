@@ -151,9 +151,23 @@ finish_deb "$p" strata-wm "$ARCH" "$(shlibs /usr/bin/strata-wm /usr/bin/strata-c
 
 # --- strata-shell (shell and lock screen) ------------------------------------------
 p=$WORK/strata-shell
-take "$p" /usr/bin/strata-shell /usr/bin/strata-lock /etc/pam.d/strata-lock
+take "$p" /usr/bin/strata-shell /usr/bin/strata-lock /etc/pam.d/strata-lock /usr/libexec/strata/strata-polkit-agent
 write_copyright "$p" strata-shell
-finish_deb "$p" strata-shell "$ARCH" "$(shlibs /usr/bin/strata-shell /usr/bin/strata-lock)"
+finish_deb "$p" strata-shell "$ARCH" "$(shlibs /usr/bin/strata-shell /usr/bin/strata-lock /usr/libexec/strata/strata-polkit-agent)"
+
+# --- strata-settings (Settings app, strata-admin) ------------------------------------
+p=$WORK/strata-settings
+take "$p" /usr/bin/strata-settings /usr/share/applications/strata-settings.desktop \
+	/usr/libexec/strata/strata-admin /usr/share/polkit-1/actions/org.strata.admin.policy /usr/share/strata/software.list
+write_copyright "$p" strata-settings
+finish_deb "$p" strata-settings "$ARCH" "$(shlibs /usr/bin/strata-settings)"
+
+# --- strata-install (installer, live system only) ------------------------------------
+p=$WORK/strata-install
+take "$p" /usr/bin/strata-install /usr/lib/strata/strata-install-backend \
+	/usr/share/polkit-1/actions/org.strata.install.policy /usr/share/applications/strata-install.desktop
+write_copyright "$p" strata-install
+finish_deb "$p" strata-install "$ARCH" "$(shlibs /usr/bin/strata-install)"
 
 # --- strata-greet (login screen) ---------------------------------------------------
 p=$WORK/strata-greet

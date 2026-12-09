@@ -58,3 +58,15 @@ plocate                     # file-name database for the command lens
 # --- STRATA components (local repository, packaging/) ------------------------
 strata-base
 strata-prefetch
+
+# Phase 5: administration (polkit) and what the installer needs on the live
+# system; installed systems keep them (encrypted disks, dual boot).
+polkitd
+pkexec
+cryptsetup
+cryptsetup-initramfs
+fdisk
+efibootmgr
+os-prober
+squashfs-tools
+ucf                         # needed by the GRUB package the installer adds

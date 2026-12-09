@@ -86,7 +86,7 @@ static void draw(struct sui_surface *s, struct sd_canvas *c)
 
 	/* time and date */
 	GDateTime *now = g_date_time_new_now_local();
-	char *hm = g_date_time_format(now, "%H:%M");
+	char *hm = g_date_time_format(now, strata_clock_12h(&A->cfg) ? "%-I:%M %p" : "%H:%M");
 	char *date = g_date_time_format(now, "%A · %-d %B");
 	char *up = g_utf8_strup(date, -1);
 	g_strstrip(up);

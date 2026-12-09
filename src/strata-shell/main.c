@@ -283,6 +283,59 @@ static const struct strata_shell_manager_v1_listener mgr_listener = {
 
 /* ------------------------------------------------------------------- main */
 
+/* Settings writes ~/.config/strata/strata.conf; follow it (theme, accent,
+ * text size, clock format, lock delay) without a restart. */
+static guint config_debounce;
+
+static gboolean config_reload(gpointer data)
+{
+	(void)data;
+	config_debounce = 0;
+	strata_config_finish(&shell->cfg);
+	strata_config_load(&shell->cfg);
+	struct strata_theme t;
+	char err[256];
+	if (strata_theme_load(&t, shell->cfg.theme, shell->cfg.accent, err, sizeof err) == 0) {
+		strata_theme_finish(&shell->theme);
+		shell->theme = t;
+	}
+	int lock_after = strata_parse_int(strata_config_get(&shell->cfg, "session", "lock-after", "10"), 10, 0, 600);
+	if (lock_after != shell->lock_after_min) {
+		shell->lock_after_min = lock_after;
+		idle_rearm();
+	}
+	spine_create(); /* its width follows the text size */
+	sui_app_redraw_all(shell->app);
+	return G_SOURCE_REMOVE;
+}
+
+static void config_changed(GFileMonitor *m, GFile *f, GFile *other, GFileMonitorEvent ev, gpointer data)
+{
+	(void)m; (void)f; (void)other; (void)data;
+	if (ev != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT && ev != G_FILE_MONITOR_EVENT_CREATED &&
+	    ev != G_FILE_MONITOR_EVENT_DELETED && ev != G_FILE_MONITOR_EVENT_RENAMED &&
+	    ev != G_FILE_MONITOR_EVENT_MOVED_IN)
+		return;
+	if (config_debounce)
+		g_source_remove(config_debounce);
+	config_debounce = g_timeout_add(250, config_reload, NULL);
+}
+
+static void config_watch(void)
+{
+	char path[4096];
+	strata_config_path("strata.conf", path, sizeof path);
+	/* Watch the directory: the file is replaced by rename, not rewritten. */
+	char *dir = g_path_get_dirname(path);
+	strata_mkdir_p(dir, 0755);
+	GFile *d = g_file_new_for_path(dir);
+	GFileMonitor *m = g_file_monitor_directory(d, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+	if (m)
+		g_signal_connect(m, "changed", G_CALLBACK(config_changed), NULL); /* kept for the process lifetime */
+	g_object_unref(d);
+	g_free(dir);
+}
+
 static gboolean on_unix_signal(gpointer data)
 {
 	(void)data;
@@ -329,6 +382,11 @@ int main(int argc, char **argv)
 	clipboard_start();
 	clock_start();
 	idle_init();
+	config_watch();
+	/* Settings > Accessibility: the screen reader starts with the session. */
+	if (strata_parse_bool(strata_config_get(&shell->cfg, "accessibility", "screen-reader", "false"), false) &&
+	    access("/usr/bin/orca", X_OK) == 0)
+		shell_exec("orca");
 	wl_display_roundtrip(sui_app_display(shell->app));
 	firstrun_maybe_show();
 

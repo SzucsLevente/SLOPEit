@@ -121,6 +121,117 @@ static float *rgba(uint32_t argb, float out[4], double alpha)
 	return out;
 }
 
+/* [output:NAME] in strata.conf (Settings › Display writes it):
+ *   enabled = true | false      mode = 1366x768 or 1366x768@60
+ *   scale = auto | 1 | 1.25 ... transform = normal | 90 | 180 | 270
+ *   position = X,Y (layout coordinates; absent = to the right of the others)
+ * Fills ST and reports whether the output should be on and where. */
+static void output_state_from_config(struct server *s, struct wlr_output *w, struct wlr_output_state *st,
+				     bool *enabled, bool *placed, int *x, int *y)
+{
+	char sec[96];
+	snprintf(sec, sizeof sec, "output:%s", w->name);
+	*enabled = strata_parse_bool(strata_config_get(&s->config, sec, "enabled", NULL), true);
+	wlr_output_state_set_enabled(st, *enabled);
+	*placed = false;
+	if (!*enabled)
+		return;
+
+	struct wlr_output_mode *mode = wlr_output_preferred_mode(w);
+	const char *ms = strata_config_get(&s->config, sec, "mode", NULL);
+	int mw = 0, mh = 0;
+	double hz = 0;
+	if (ms && sscanf(ms, "%dx%d@%lf", &mw, &mh, &hz) >= 2) {
+		struct wlr_output_mode *m, *best = NULL;
+		wl_list_for_each(m, &w->modes, link) {
+			if (m->width != mw || m->height != mh)
+				continue;
+			/* the refresh rate closest to the one asked for (or the highest) */
+			if (!best || (hz > 0 ? labs(m->refresh - (long)(hz * 1000)) < labs(best->refresh - (long)(hz * 1000))
+					     : m->refresh > best->refresh))
+				best = m;
+		}
+		if (best)
+			mode = best;
+		else if (wl_list_empty(&w->modes)) /* virtual and headless outputs */
+			wlr_output_state_set_custom_mode(st, mw, mh, (int32_t)(hz * 1000));
+		else
+			LOG(ERROR, "%s: no mode %s, using the preferred one", w->name, ms);
+	}
+	if (mode)
+		wlr_output_state_set_mode(st, mode);
+
+	const char *cfg = strata_config_get(&s->config, sec, "scale", NULL);
+	if (!cfg)
+		cfg = strata_config_get(&s->config, "display", "scale", "auto");
+	double scale = strcmp(cfg, "auto") == 0 ? output_auto_scale_x100(s, w) / 100.0
+						: strata_parse_double(cfg, 1.0, 0.5, 4.0);
+	wlr_output_state_set_scale(st, (float)scale);
+
+	const char *tr = strata_config_get(&s->config, sec, "transform", "normal");
+	enum wl_output_transform t = !strcmp(tr, "90") ? WL_OUTPUT_TRANSFORM_90
+				   : !strcmp(tr, "180") ? WL_OUTPUT_TRANSFORM_180
+				   : !strcmp(tr, "270") ? WL_OUTPUT_TRANSFORM_270 : WL_OUTPUT_TRANSFORM_NORMAL;
+	wlr_output_state_set_transform(st, t);
+
+	const char *pos = strata_config_get(&s->config, sec, "position", NULL);
+	*placed = pos && sscanf(pos, "%d,%d", x, y) == 2;
+}
+
+/* Put W into the layout (at X,Y or automatically). An output that was out
+ * of the layout (new, or switched off and on again) gets a new layout entry
+ * and must be linked to its scene output again, or it would stay blank. */
+static void output_place(struct server *s, struct wlr_output *w, bool placed, int x, int y)
+{
+	bool had = wlr_output_layout_get(s->layout, w) != NULL;
+	struct wlr_output_layout_output *lo = NULL;
+	if (placed)
+		lo = wlr_output_layout_add(s->layout, w, x, y);
+	else if (!had)
+		lo = wlr_output_layout_add_auto(s->layout, w);
+	struct output *o = w->data;
+	if (!had && lo && o && o->scene_output)
+		wlr_scene_output_layout_add_output(s->scene_layout, lo, o->scene_output);
+}
+
+static int enabled_outputs(struct server *s, struct wlr_output *except)
+{
+	int n = 0;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		if (o->wlr != except && o->wlr->enabled)
+			n++;
+	return n;
+}
+
+/* Re-apply [output:*] after a reload (Settings › Display). */
+void outputs_apply_config(struct server *s)
+{
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		struct wlr_output *w = o->wlr;
+		struct wlr_output_state st;
+		wlr_output_state_init(&st);
+		bool enabled, placed;
+		int x = 0, y = 0;
+		output_state_from_config(s, w, &st, &enabled, &placed, &x, &y);
+		if (!enabled && enabled_outputs(s, w) == 0) {
+			/* Never switch off the last screen. */
+			LOG(ERROR, "%s: not disabled, it is the only enabled output", w->name);
+			wlr_output_state_finish(&st);
+			continue;
+		}
+		if (!wlr_output_commit_state(w, &st))
+			LOG(ERROR, "%s: the configured mode was refused", w->name);
+		else if (enabled)
+			output_place(s, w, placed, x, y);
+		else
+			wlr_output_layout_remove(s->layout, w);
+		wlr_output_state_finish(&st);
+	}
+	outputs_update_manager(s);
+}
+
 static void new_output(struct wl_listener *l, void *data)
 {
 	struct server *s = wl_container_of(l, s, new_output);
@@ -129,18 +240,23 @@ static void new_output(struct wl_listener *l, void *data)
 
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, true);
-	struct wlr_output_mode *mode = wlr_output_preferred_mode(w);
-	if (mode)
-		wlr_output_state_set_mode(&state, mode);
-	const char *cfg = strata_config_get(&s->config, "display", "scale", "auto");
-	double scale = strcmp(cfg, "auto") == 0 ? output_auto_scale_x100(s, w) / 100.0
-						: strata_parse_double(cfg, 1.0, 0.5, 4.0);
-	wlr_output_state_set_scale(&state, (float)scale);
-	if (!wlr_output_commit_state(w, &state) && mode) {
+	bool enabled, placed;
+	int px = 0, py = 0;
+	output_state_from_config(s, w, &state, &enabled, &placed, &px, &py);
+	if (!enabled && enabled_outputs(s, NULL) == 0) {
+		enabled = true; /* the only screen: ignore "enabled = false" */
+		wlr_output_state_set_enabled(&state, true);
+		struct wlr_output_mode *pm = wlr_output_preferred_mode(w);
+		if (pm)
+			wlr_output_state_set_mode(&state, pm);
+	}
+	struct wlr_output_mode *mode = state.mode;
+	if (!wlr_output_commit_state(w, &state) && enabled && !wl_list_empty(&w->modes)) {
 		/* Some old panels advertise a preferred mode they cannot drive. */
 		struct wlr_output_mode *m;
 		wl_list_for_each(m, &w->modes, link) {
+			if (m == mode)
+				continue;
 			wlr_output_state_set_mode(&state, m);
 			if (wlr_output_commit_state(w, &state))
 				break;
@@ -185,9 +301,9 @@ static void new_output(struct wl_listener *l, void *data)
 		o->level = 0;
 
 	wl_list_insert(s->outputs.prev, &o->link);
-	struct wlr_output_layout_output *lo = wlr_output_layout_add_auto(s->layout, w);
 	o->scene_output = wlr_scene_output_create(s->scene, w);
-	wlr_scene_output_layout_add_output(s->scene_layout, lo, o->scene_output);
+	if (enabled)
+		output_place(s, w, placed, px, py);
 	LOG(INFO, "output %s: %dx%d, scale %.2f, showing level %d", w->name, w->width, w->height,
 	    w->scale, o->level + 1);
 }
@@ -262,7 +378,7 @@ static void apply_output_config(struct server *s, struct wlr_output_configuratio
 		} else {
 			ok = ok && wlr_output_commit_state(head->state.output, &st);
 			if (head->state.enabled)
-				wlr_output_layout_add(s->layout, head->state.output, head->state.x, head->state.y);
+				output_place(s, head->state.output, true, head->state.x, head->state.y);
 			else
 				wlr_output_layout_remove(s->layout, head->state.output);
 		}

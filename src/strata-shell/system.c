@@ -266,13 +266,23 @@ static void connect_done(GObject *src, GAsyncResult *res, gpointer data)
 		g_variant_unref(v);
 		return;
 	}
-	notify_local("Network", "Could not connect",
-		     "Secured networks need their password once; Settings (Phase 5) asks for it.", 1);
+	notify_local("Network", "Could not connect", err->message, 1);
 	g_error_free(err);
 }
 
 void network_connect(const char *path)
 {
+	/* A secured network that was never joined needs its password: Settings
+	 * asks for it (it is ConnMan's agent while connecting). */
+	for (int i = 0; i < shell->net.naps; i++)
+		if (!strcmp(shell->net.aps[i].path, path) && shell->net.aps[i].secured && !shell->net.aps[i].favorite) {
+			char *q = g_shell_quote(path), cmd[512];
+			snprintf(cmd, sizeof cmd, "strata-settings --page network --connect %s", q);
+			g_free(q);
+			system_close();
+			shell_exec(cmd);
+			return;
+		}
 	if (shell->system_bus)
 		g_dbus_connection_call(shell->system_bus, "net.connman", path, "net.connman.Service", "Connect", NULL,
 				       NULL, G_DBUS_CALL_FLAGS_NONE, 60000, NULL, connect_done, NULL);
@@ -381,8 +391,10 @@ void power_action(const char *what)
 void clock_text(char *hh, char *mm, char *date, size_t n)
 {
 	GDateTime *now = g_date_time_new_now_local();
-	char *h = g_date_time_format(now, "%H"), *m = g_date_time_format(now, "%M");
-	char *d = g_date_time_format(now, "%a %-d %B %Y · week %V");
+	bool twelve = strata_clock_12h(&shell->cfg);
+	char *h = g_date_time_format(now, twelve ? "%I" : "%H"), *m = g_date_time_format(now, "%M");
+	/* 12 h: the Spine shows 01-12, the date line carries AM/PM. */
+	char *d = g_date_time_format(now, twelve ? "%a %-d %B %Y · %p · week %V" : "%a %-d %B %Y · week %V");
 	snprintf(hh, n, "%s", h);
 	snprintf(mm, n, "%s", m);
 	snprintf(date, 64, "%s", d);

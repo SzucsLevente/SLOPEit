@@ -268,6 +268,8 @@ struct server {
 
 	int idle_inhibitors;
 	char socket[64];
+	int cursor_size;
+	struct wl_list pointers;        /* struct pointer_dev */
 	bool greeter;                  /* --greeter: login screen only, no bindings or shell */
 	pid_t greeter_pid;
 	bool lens_open;
@@ -288,6 +290,9 @@ uint64_t now_ms(void);
 
 /* output.c */
 void output_init(struct server *s);
+void outputs_apply_config(struct server *s);
+void cursor_apply_config(struct server *s);
+void input_apply_pointer_config(struct server *s);
 struct output *output_at(struct server *s, double lx, double ly);
 struct output *output_focused(struct server *s);
 struct output *output_showing_level(struct server *s, int level);

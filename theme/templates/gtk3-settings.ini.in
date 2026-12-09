@@ -9,4 +9,4 @@ gtk-xft-antialias=1
 gtk-xft-hinting=1
 gtk-xft-hintstyle=hintslight
 gtk-xft-rgba=none
-gtk-cursor-theme-size=24
+gtk-cursor-theme-size={{ cursor.size }}

@@ -87,9 +87,12 @@ void layer_focus_exclusive(struct server *s)
 	wl_list_for_each(l, &layers, link) {
 		if (!l->mapped)
 			continue;
+		/* The list is newest first: on the highest layer, the newest
+		 * (topmost) surface wins: a password card over the first-run
+		 * card gets the keys. */
 		if (l->ls->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE &&
 		    l->ls->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP &&
-		    (!best || l->ls->current.layer >= best->current.layer))
+		    (!best || l->ls->current.layer > best->current.layer))
 			best = l->ls;
 	}
 	s->exclusive_layer = best;

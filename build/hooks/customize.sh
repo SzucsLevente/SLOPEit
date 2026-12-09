@@ -27,6 +27,22 @@ printf 'en_US.UTF-8 UTF-8\n' > "$ROOT/etc/locale.gen"
 in_root locale-gen >/dev/null
 printf 'LANG=en_US.UTF-8\n' > "$ROOT/etc/default/locale"
 
+echo "I: STRATA customize: installer"
+# The installer gives an installed system the GRUB package for its firmware
+# (BIOS, 64- or 32-bit UEFI), so kernel updates keep the boot menu current.
+# The three conflict with each other, so they travel as files.
+pool=/usr/share/strata/install-pool
+mkdir -p "$ROOT$pool"
+# mmdebstrap runs apt from the build host; its configuration (the image's
+# sources, lists and proxy) is in MMDEBSTRAP_APT_CONFIG. This runs before the
+# sources are rewritten for the installed system, while they still match the
+# downloaded package lists.
+(cd "$ROOT$pool" && APT_CONFIG=$MMDEBSTRAP_APT_CONFIG apt-get download -q grub-pc grub-efi-amd64 grub-efi-ia32 >/dev/null)
+ls "$ROOT$pool"/grub-pc_*.deb "$ROOT$pool"/grub-efi-amd64_*.deb >/dev/null
+# The live user changes the system without a password through
+# live-config's own polkit rule (sudo_on_live.rules, written at boot, not part
+# of the image), like its sudo rule.
+
 echo "I: STRATA customize: apt sources for the installed system"
 rm -f "$ROOT/etc/apt/sources.list"
 cat > "$ROOT/etc/apt/sources.list.d/debian.sources" <<EOF

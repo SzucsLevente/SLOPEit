@@ -233,6 +233,9 @@ void server_reload(struct server *s)
 	bindings_free(s);
 	bindings_load(s);
 	input_apply_keyboard_config(s);
+	outputs_apply_config(s);
+	cursor_apply_config(s);
+	input_apply_pointer_config(s);
 	tier_init(s);
 	arrange_all(s);
 	theme_apply(s);
@@ -386,6 +389,7 @@ int main(int argc, char **argv)
 	s.greeter = greeter != NULL;
 	wl_list_init(&s.outputs);
 	wl_list_init(&s.keyboards);
+	wl_list_init(&s.pointers);
 	wl_list_init(&s.anims);
 	wl_list_init(&s.shell_clients);
 
@@ -481,6 +485,18 @@ int main(int argc, char **argv)
 	}
 	if (!no_shell && !s.greeter)
 		server_spawn(&s, strata_config_get(&s.config, "session", "shell", NULL));
+	/* Session helpers (the polkit agent), ";"-separated, before the user's autostart. */
+	const char *agents = s.greeter ? NULL : strata_config_get(&s.config, "session", "agents", NULL);
+	if (agents) {
+		char *copy = strdup(agents), *save = NULL;
+		for (char *a = strtok_r(copy, ";", &save); a; a = strtok_r(NULL, ";", &save)) {
+			while (*a == ' ')
+				a++;
+			if (*a)
+				server_spawn(&s, a);
+		}
+		free(copy);
+	}
 	const char *autostart = s.greeter ? NULL : strata_config_get(&s.config, "session", "autostart", NULL);
 	if (autostart)
 		server_spawn(&s, autostart);
