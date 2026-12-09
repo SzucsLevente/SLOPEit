@@ -73,7 +73,7 @@ gpu=$(for c in /sys/class/drm/card[0-9]; do [ -e "$c/device/driver" ] && basenam
 disk=$(findmnt -n -o SOURCE / 2>/dev/null)
 rot=""
 for b in /sys/block/*; do
-	case ${b##*/} in loop*|ram*|zram*|sr*) continue ;; esac
+	case ${b##*/} in loop*|ram*|zram*|sr*|fd*) continue ;; esac
 	[ -r "$b/queue/rotational" ] && rot="$rot${rot:+, }${b##*/}=$( [ "$(cat "$b/queue/rotational")" = 1 ] && echo HDD || echo SSD)"
 done
 os=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-?}")
@@ -125,7 +125,7 @@ say ""
 say "IDLE ($SECONDS_IDLE s, do not touch the machine)"
 cpu_sample() { awk '/^cpu / {print $2+$3+$4+$7+$8, $2+$3+$4+$5+$6+$7+$8}' /proc/stat; }
 counter() { awk -v k="$1" '$1 == k {print $2}' /proc/stat; }
-disks=$(for b in /sys/block/*; do case ${b##*/} in loop*|ram*|zram*|sr*|dm-*) ;; *) printf '%s ' "${b##*/}" ;; esac; done)
+disks=$(for b in /sys/block/*; do case ${b##*/} in loop*|ram*|zram*|sr*|fd*|dm-*) ;; *) printf '%s ' "${b##*/}" ;; esac; done)
 disk_writes() { # sectors written to whole real disks (not zram, not partitions twice)
 	awk -v list=" $disks" 'index(list, " " $3 " ") {s += $10} END {print s + 0}' /proc/diskstats
 }
@@ -162,6 +162,14 @@ top=$(awk 'NR == FNR { a[$1] = $2; next } ($1 in a) && $2 - a[$1] > 0 { printf "
 	"$XDG_RUNTIME_DIR/bench.p0" "$XDG_RUNTIME_DIR/bench.p1" | sort -k2 -n -r | head -n 5 |
 	awk -v hz="$(getconf CLK_TCK)" '{printf "%s %d ms, ", $1, $2 * 1000 / hz}' | sed 's/, $//')
 say "  CPU time by process: ${top:-none measurable}"
+# The same window counted per process (kernel threads included): the
+# difference to the line above is interrupt handling and time the kernel
+# does not charge to a process (large under virtual machines).
+pcpu=$(awk -v hz="$(getconf CLK_TCK)" -v t="$SECONDS_IDLE" -v n="$cores" \
+	'NR == FNR { a[$1] = $2; next } ($1 in a) { s += $2 - a[$1] } END { printf "%.2f", 100 * s / hz / t / n }' \
+	"$XDG_RUNTIME_DIR/bench.p0" "$XDG_RUNTIME_DIR/bench.p1")
+kv idle_process_cpu_percent "$pcpu"
+say "  charged to processes: $pcpu % (the rest is interrupts and kernel work outside any process)"
 wk=$(awk -v t="$SECONDS_IDLE" 'NR == FNR { a[$1] += $2; next } { b[$1] += $2 } END { s = 0; for (k in b) s += b[k] - a[k]; printf "%.1f", s / t }' \
 	"$XDG_RUNTIME_DIR/bench.w0" "$XDG_RUNTIME_DIR/bench.w1")
 wkd=$(awk -v t="$SECONDS_IDLE" 'NR == FNR { a[$1] += $2; next } { b[$1] += $2 } END { for (k in b) printf "%s %.1f/s, ", k, (b[k] - a[k]) / t }' \
@@ -201,10 +209,10 @@ if have strata-ctl && strata-ctl stats >/dev/null 2>&1; then
 	kv render_ms_p95 "${p95:-0}"; kv render_ms_avg "${avg:-0}"; kvs renderer "$renderer"
 	say "  renderer: $renderer; at FULL, 12 level switches: ${iv:-0} frame intervals, ${fps:-0} fps average, ${late:-0} late"
 	say "  composing a frame: ${avg:-?} ms average, ${p95:-?} ms for 95 % of frames"
-	if awk -v f="${fps:-0}" 'BEGIN { exit !(f >= 55) }'; then
-		say "  [ ok ] animations hold 60 fps at FULL"; pass=$((pass + 1))
+	if awk -v f="${fps:-0}" -v p="${p95:-99}" 'BEGIN { exit !(f >= 55 && p < 16.7) }'; then
+		say "  [ ok ] animations hold 60 fps at FULL, frames composed within the 16.7 ms budget"; pass=$((pass + 1))
 	elif [ "$tier" != full ]; then
-		say "  [ ok ] FULL is slower here (${fps} fps); AUTO already chose $tier, which degrades gracefully"; pass=$((pass + 1))
+		say "  [ ok ] FULL is too slow here (${fps} fps, ${p95} ms per frame); AUTO chose $tier, which degrades gracefully"; pass=$((pass + 1))
 	else
 		say "  [over] FULL runs at ${fps} fps and AUTO kept FULL; the runtime guard steps down after two janky animations"
 		warn=$((warn + 1))
