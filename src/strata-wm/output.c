@@ -79,10 +79,14 @@ static int pace_timer_fired(void *data)
 	return 0;
 }
 
+static uint64_t output_period_us(struct output *o)
+{
+	return o->wlr->refresh > 0 ? 1000000000ull / (uint64_t)o->wlr->refresh : 16667;
+}
+
 static void schedule_paced(struct output *o, uint64_t now)
 {
-	uint64_t period = o->wlr->refresh > 0 ? 1000000000ull / (uint64_t)o->wlr->refresh : 16667;
-	uint64_t due = o->last_commit_us + period;
+	uint64_t due = o->last_commit_us + output_period_us(o);
 	if (due <= now + 1000) {
 		wlr_output_schedule_frame(o->wlr);
 		return;
@@ -97,6 +101,16 @@ static void output_frame(struct wl_listener *l, void *data)
 	(void)data;
 	struct output *o = wl_container_of(l, o, frame);
 	struct server *s = o->server;
+	/* A page flip on a display with no vblank ends at once and sends the
+	 * next frame event itself; during an animation that event would draw
+	 * again straight away. Too early: wait for the rest of the period. */
+	if (!wl_list_empty(&s->anims) && o->last_commit_us) {
+		uint64_t now = now_us();
+		if (now + 1000 < o->last_commit_us + output_period_us(o)) {
+			schedule_paced(o, now);
+			return;
+		}
+	}
 	uint64_t t = now_ms();
 	bool animating = anims_tick(s, t);
 	if (animating && o->last_frame_ms)

@@ -90,7 +90,11 @@ for s in "${steps[@]}"; do
 	if passed "$kind" "$OUT/$name.log" "$status"; then res=pass; else res=FAIL; fi
 	checks=$(grep -cE '^ *PASS ' "$OUT/$name.log")
 	fails=$(grep -E '^ *FAIL |^FAILED' "$OUT/$name.log" | head -n 3 | sed 's/^ *//' | paste -sd';' -)
-	results+=("$name|$res|$dt|${checks} checks passed${fails:+; $fails}${retry:+; $retry}")
+	# The boot and program suites print measurements, not checks.
+	if [ "$checks" -gt 0 ]; then note="$checks checks passed"
+	else note=$(grep -m1 -oE 'memory in use[^:]*: [0-9.]+ MiB|desktop idle: [0-9.]+ MiB in use' "$OUT/$name.log")
+	fi
+	results+=("$name|$res|$dt|${note}${fails:+; $fails}${retry:+; $retry}")
 	echo "    $res in ${dt}s"
 done
 
