@@ -225,13 +225,13 @@ Flatpak portal.
 
 | Item | Planned | Why not now |
 |---|---|---|
-| Screen magnifier (zoom) | Phase 7 | needs a scaled re-render of the scene around the pointer every frame; on pixman that is the most expensive operation STRATA could add, and it has to be measured on the Atom-class machines first |
-| Accessibility tree (AT-SPI) for the Spine, lens and strata | Phase 7 | Orca reads programs but not the shell's own surfaces; AT-SPI adds the at-spi2 bus daemons to the session, so it will start only with the screen reader |
-| Translations (Settings, installer, shell) | Phase 7 | the strings settle with this phase; gettext catalogues come next |
-| VPN in Settings › Network | Phase 7 | ConnMan's VPN plugins need their own agent dialogs |
-| Touchscreens, drawing tablets, pointer constraints, input methods | Phase 7 | carried over from Phase 3 |
-| Inline images in notifications (`image-data` hint) | Phase 7 | the shell shows the sender's icon; raw image data would need a scaling path in the shell |
-| Removing programs installed from the search | Phase 7 | search results show "installed"; programs from the curated list can be removed |
-| Bluetooth row and night light on real hardware | Phase 7 | QEMU has no Bluetooth adapter and its virtual display no gamma ramps; both are built but have not run yet |
-| Timings on real 2008 hardware | Phase 7 | the test host has no KVM: QEMU emulates the CPU, so start-up times here are several times too slow; memory figures are valid |
+| Screen magnifier (zoom) | known limitation | needs a scaled re-render of the scene around the pointer every frame; on pixman that is the most expensive operation STRATA could add, and it has to be measured on the Atom-class machines first |
+| Accessibility tree (AT-SPI) for the Spine, lens and strata | see TESTING.md §5 | Orca reads programs but not the shell's own surfaces; AT-SPI adds the at-spi2 bus daemons to the session, so it will start only with the screen reader |
+| Translations (Settings, installer, shell) | see TESTING.md §5 | the strings settle with this phase; gettext catalogues come next |
+| VPN in Settings › Network | see TESTING.md §5 | ConnMan's VPN plugins need their own agent dialogs |
+| Touchscreens, drawing tablets, pointer constraints, input methods | see TESTING.md §5 | carried over from Phase 3 |
+| Inline images in notifications (`image-data` hint) | see TESTING.md §5 | the shell shows the sender's icon; raw image data would need a scaling path in the shell |
+| Removing programs installed from the search | see TESTING.md §5 | search results show "installed"; programs from the curated list can be removed |
+| Bluetooth row and night light on real hardware | see TESTING.md §5 | QEMU has no Bluetooth adapter and its virtual display no gamma ramps; both are built but have not run yet |
+| Timings on real 2008 hardware | see TESTING.md §5 | the test host has no KVM: QEMU emulates the CPU, so start-up times here are several times too slow; memory figures are valid |
 | foot and Qt programs re-theme on their next start | documented limitation | GTK 3 programs follow at once (§3) |

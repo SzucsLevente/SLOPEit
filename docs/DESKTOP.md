@@ -173,10 +173,10 @@ the close animation moved to Phase 6.
 | `strata-lock` and the greeter do not exist yet; the `lock` action starts `strata-lock`. Locking itself is implemented and tested with `swaylock` | **done in Phase 4** |
 | The live session starts the desktop from `/etc/profile.d` on tty1 (boot entry "text console only" skips it) until greetd + `strata-greet` arrive | **done in Phase 4** (greetd) |
 | Window close animation (needs a snapshot of the last frame) | **done in Phase 6** (FULL tier; [APPS.md](APPS.md) §5) |
-| Magnifier zoom, sticky keys, slow keys | sticky and slow keys **done in Phase 6**; magnifier: Phase 7 |
-| Touchscreens, drawing tablets, pointer constraints (games), input methods (text-input/input-method) | Phase 7 |
+| Magnifier zoom, sticky keys, slow keys | sticky and slow keys **done in Phase 6**; magnifier: known limitation ([TESTING.md](TESTING.md) §5.2) |
+| Touchscreens, drawing tablets, pointer constraints (games), input methods (text-input/input-method) | known limitation ([TESTING.md](TESTING.md) §5.2) |
 | Display settings made with `wlr-randr` are not saved | **done in Phase 5**: Settings › Display writes `[output:NAME]` ([SETTINGS.md](SETTINGS.md) §5) |
 | GTK 3 theme covers colours and key widgets only; libadwaita takes colours only | **done in Phase 6**: complete GTK 3 theme; libadwaita stays colours-only by design (T4) |
 | foot and Qt programs pick up a new theme when they next start | documented limitation; GTK 3 programs now follow at once ([APPS.md](APPS.md) §3) |
-| Multi-monitor: implemented (levels per output, swap on `level`), tested with one output only | Phase 7 |
-| i686 desktop build not built yet | Phase 7 |
+| Multi-monitor: implemented (levels per output, swap on `level`), tested with one output only | **tested in Phase 7** (`tests/compositor/multihead-test.sh`, 14 checks) |
+| i686 desktop build not built yet | not done: known limitation ([TESTING.md](TESTING.md) §5.2) |

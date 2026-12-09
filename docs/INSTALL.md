@@ -134,10 +134,10 @@ install; the install continued and finished normally.
 
 | Item | Planned |
 |---|---|
-| Secure Boot: the installed system boots unsigned GRUB, so Secure Boot must be off (2008-era machines have none; newer ones do) | Phase 7 (shim-signed + grub-efi-amd64-signed in the pool) |
+| Secure Boot: the installed system boots unsigned GRUB, so Secure Boot must be off (2008-era machines have none; newer ones do) | known limitation ([TESTING.md](TESTING.md) §5.2) |
 | Resizing existing partitions | not planned (T10); the window points to Windows Disk Management and GParted |
-| The installer and Settings speak English only | Phase 7 (translations) |
+| The installer and Settings speak English only | known limitation |
 | The live session offers the installer in the lens, but no "Install" item on the first-run card | **done in Phase 6** |
-| i686 installer path (32-bit PAE kernel) is written but not tested | Phase 7 |
-| Settings: VPN, night light, sticky/slow keys, magnifier are not there yet | night light, sticky and slow keys **done in Phase 6**; VPN and magnifier: Phase 7 |
+| i686 installer path (32-bit PAE kernel) is written but not tested | known limitation |
+| Settings: VPN, night light, sticky/slow keys, magnifier are not there yet | night light, sticky and slow keys **done in Phase 6**; VPN and magnifier: known limitations |
 | Printers that need a non-free driver from the manufacturer | not planned (driverless and Gutenprint/HPLIP cover most) |

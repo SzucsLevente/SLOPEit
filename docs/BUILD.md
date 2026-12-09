@@ -209,11 +209,11 @@ These are known and deliberately left for later phases:
 
 | Item | Phase |
 |---|---|
-| i686 kernel and ISO: scripts written, not yet built or boot-tested (a kernel build takes 1–3 h) | 7 |
-| Reproducibility check (build twice, compare checksums, diffoscope) | 7 |
-| Boot-time budget on real hardware / KVM; `strata-prefetch` gain measured on an HDD (in the live session it correctly does nothing) | 7 |
-| `vm.watermark_scale_factor`: measure reclaim latency under memory pressure before deciding whether a higher value is worth its memory | 7 |
-| `dpkg-db-backup.timer` (daily, small write to /var/backups) kept for recovery; revisit with the disk-write benchmark | 7 |
+| i686 kernel and ISO: scripts written, not yet built or boot-tested (a kernel build takes 1–3 h) | not done: known limitation ([TESTING.md](TESTING.md) §5.2) |
+| Reproducibility check (build twice, compare checksums, diffoscope) | **done in Phase 7**: `tests/reproducible.sh` ([TESTING.md](TESTING.md) §2) |
+| Boot-time budget on real hardware / KVM; `strata-prefetch` gain measured on an HDD (in the live session it correctly does nothing) | `strata-bench` measures it on any machine; the test host has no KVM ([TESTING.md](TESTING.md) §4, §5.1) |
+| `vm.watermark_scale_factor`: measure reclaim latency under memory pressure before deciding whether a higher value is worth its memory | kept at the kernel default: the 1 GB program runs (APPS.md §2) filled memory with zram behind it and killed nothing |
+| `dpkg-db-backup.timer` (daily, small write to /var/backups) kept for recovery; revisit with the disk-write benchmark | kept: `strata-bench` measured 0 kB written in 60 s idle; the timer writes once a day |
 | `/run/strata/boot-complete` is written at the text login; Phase 4 moves it to the shell's first frame | 4 |
 | Installer: removes live packages, sets `MODULES=dep`, writes `/etc/machine-id`, installs `grub-pc` or `grub-efi-amd64` | 5 |
 | Secure Boot: the ISO's GRUB is unsigned; machines with Secure Boot on must turn it off (target hardware predates it) | 7 (limitations) |

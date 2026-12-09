@@ -273,7 +273,7 @@ the test's mount namespace.
 | polkit authentication agent (apps asking for administrator rights currently get "not authorized"; `sudo` in a terminal works) | **done in Phase 5** ([SETTINGS.md](SETTINGS.md) §4) |
 | Secured Wi-Fi networks need their password once in Settings; the system stratum connects to open and already-known networks | **done in Phase 5**: the system stratum opens Settings, which asks as ConnMan's agent |
 | Settings rows in the lens open `strata-settings`, which arrives in Phase 5 (until then a notice says so) | **done in Phase 5** |
-| Accessibility tree (AT-SPI) for the shell's own surfaces; Orca reads apps, not the Spine or the lens yet | Phase 7 |
+| Accessibility tree (AT-SPI) for the shell's own surfaces; Orca reads apps, not the Spine or the lens yet | known limitation ([TESTING.md](TESTING.md) §5.2) |
 | USB drive notifications and automount (udisks2) | **done in Phase 6** (open on request, not automount) |
 | Bluetooth row in the system stratum | **done in Phase 6** |
 | Window close animation (carried over from Phase 3) | **done in Phase 6** |
