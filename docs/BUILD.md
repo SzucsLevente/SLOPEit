@@ -34,7 +34,7 @@ Result in `build/out/`:
 
 | File | Contents |
 |---|---|
-| `strata-0.3-amd64-standard.iso` | hybrid ISO: DVD and USB stick, BIOS and UEFI (64- and 32-bit UEFI) |
+| `strata-0.6-amd64-standard.iso` | hybrid ISO: DVD and USB stick, BIOS and UEFI (64- and 32-bit UEFI) |
 | `….iso.sha256` | checksum |
 | `….packages` | every installed package and version |
 | `….buildinfo` | snapshot, `SOURCE_DATE_EPOCH`, kernel, tool versions, sizes |
@@ -49,6 +49,8 @@ Options (`build/build-iso.sh --help`):
 | `--keyring FILE` | archive keyring to verify Debian with |
 | `--arch i386 --kernel-dir DIR` | experimental 32-bit build, see §5 |
 | `--keep-work` | keep the root filesystem in `build/work/` (needed by `tests/check-rootfs.sh`) |
+| `--extra-packages a,b` | install more Debian packages, e.g. candidate programs to measure |
+| `--suffix NAME` | name the image `strata-VERSION-ARCH-VARIANT-NAME.iso` so it does not replace the release image |
 
 How the build works:
 
@@ -102,17 +104,27 @@ serial port, with a plain `-vga std` frame buffer. It logs in and records
 state into `tests/out/*.json`:
 
 ```bash
-tests/qemu/boot-test.py build/out/strata-0.3-amd64-standard.iso --mem 1024
+tests/qemu/boot-test.py build/out/strata-0.6-amd64-standard.iso --mem 1024
 ```
 
 ```bash
-tests/qemu/boot-test.py build/out/strata-0.3-amd64-standard.iso --mem 2048 --firmware uefi
+tests/qemu/boot-test.py build/out/strata-0.6-amd64-standard.iso --mem 2048 --firmware uefi
+```
+
+Programs (memory, start-up, idle CPU, a screenshot each; [APPS.md](APPS.md) §2):
+
+```bash
+build/build-iso.sh --extra-packages falkon,firefox-esr,evince,qpdfview,qt6ct --suffix measure
+```
+
+```bash
+tests/qemu/apps-test.py build/out/strata-0.6-amd64-standard-measure.iso --mem 1024
 ```
 
 Interactive (opens a window; `--vnc` for headless hosts):
 
 ```bash
-tests/qemu/run.sh build/out/strata-0.3-amd64-standard.iso --mem 1024
+tests/qemu/run.sh build/out/strata-0.6-amd64-standard.iso --mem 1024
 ```
 
 Root filesystem integrity (after a `--keep-work` build):

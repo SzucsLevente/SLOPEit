@@ -60,8 +60,8 @@ three pages as three tabs.
 Desktop session alone, after start-up has settled: **137.0 MiB** in use at
 1 GB (159.9 MiB at 2 GB: the kernel keeps more per-zone reserves and
 caches). That included `udisksd` (14 MB), which Debian enables at boot;
-STRATA now disables the service and lets D-Bus start it on first use (§4),
-which brings the idle desktop to about 123 MiB.
+STRATA now disables the service and lets D-Bus start it on first use (§4).
+The final 0.6 image measures **132.4 MiB** idle at 1 GB, without `udisksd`.
 
 | Program | First window, 1 GB | MemAvailable drop, 1 GB | 2 GB | PSS | cgroup peak | CPU in 10 s idle |
 |---|---|---|---|---|---|---|
@@ -84,11 +84,16 @@ only. The CPU column for mpv is decoding and scaling a 25 fps clip on an
 emulated CPU, which saturates it either way; the memory difference is what
 `vo=wlshm` changes.
 
-**What 1 GB holds.** Idle desktop (≈123 MiB) + Falkon with three tabs
-(190) + Mousepad (19) + PCManFM (14) ≈ 350 MiB of 990 MiB, with zram behind
+**What 1 GB holds.** Idle desktop (132 MiB) + Falkon with three tabs
+(192) + Mousepad (19) + PCManFM (14) ≈ 357 MiB of 990 MiB, with zram behind
 it: by the end of the 1 GB run, after every program above had run, zram held
 23 MB and no program had been killed. Firefox ESR also fits, with less room
 for a second program.
+
+**The final image** (0.6, with these choices) repeated the run at 1 GB for the
+programs it ships: foot 5 MiB, PCManFM 14, Mousepad 19, Ristretto 24, mpv 44
+(`vo=wlshm` chosen by `strata-themegen` from `mpv.conf`, no GPU), qpdfview 36,
+Falkon 192 MiB; zram ended at 5 MB, nothing killed.
 
 **Theming check.** Every screenshot (`tests/out/apps/*/`) shows the STRATA
 palette: GTK 3 programs fully, Qt programs (Falkon, qpdfview) in STRATA's
@@ -203,7 +208,7 @@ Flatpak portal.
 | T23 | one unified look | qpdfview (Qt) gets STRATA's colours and fonts but Fusion's shapes; Evince (GTK 3) would be fully themed | qpdfview: same memory, 109 MB less on disk. The look differs in shapes, not colours |
 | T24 | the modern web on 1 GB | Falkon's engine (Chromium via QtWebEngine) is current, but a few sites check for Firefox or Chrome by name | Falkon by default (37 % less memory than Firefox ESR, a seventh of its idle CPU); Firefox ESR is one click away |
 | T25 | video without a GPU | `vo=wlshm` scales with swscale on the CPU (no GPU shaders, simpler scaling) | chosen only when there is no `/dev/dri/renderD*`: 59 MiB less than OpenGL on llvmpipe; machines with a GPU keep mpv's default |
-| T26 | installable from a CD | the 0.6 ISO is ISO_SIZE, beyond a 700 MB CD | USB stick or DVD: machines of 2008 boot both; a CD-sized image would mean dropping the browser |
+| T26 | installable from a CD | the 0.6 ISO is 862 MiB, beyond a 700 MB CD | USB stick or DVD: machines of 2008 boot both; a CD-sized image would mean dropping the browser |
 | T27 | Settings installs only what it lists | the program search can install any desktop application in Debian (and its dependencies) | allowed, after the administrator password: the verb checks the AppStream catalogue, so libraries, services and tools stay out of reach |
 | T28 | the shell must always be there | restarting it hides crashes | restarted at most 3 times a minute, each logged; after a fourth crash the compositor's own shortcuts still work (Super+Return opens a terminal, where `strata-shell &` starts it again) |
 
@@ -211,9 +216,10 @@ Flatpak portal.
 
 | Test | Result |
 |---|---|
-| `tests/shell/headless-test.sh` | 34/34: icon cache rendered, icons in lens and toast, battery cap, close fade with the compositor surviving, slow keys drop short presses and accept held ones, five Shift taps, latched Alt + Tab switches windows |
-| `tests/settings/headless-test.sh` | 27/27 including the `app-install` argument checks |
-| `tests/qemu/apps-test.py` | QEMU_SUMMARY |
+| `tests/shell/headless-test.sh` | 35/35: icon cache rendered, icons in lens and toast, battery cap, close fade with the compositor surviving, slow keys drop short presses and accept held ones, five Shift taps, latched Alt + Tab switches windows, a killed shell restarted and the restart limit |
+| `tests/settings/headless-test.sh` | all pass, including the `app-install` argument checks |
+| `tests/qemu/apps-test.py` | measurement image at 1 GB and 2 GB (12 programs each), final 0.6 image at 1 GB: desktop up, drive toast and DRIVE row after a hot-plugged USB stick, the killed shell restarted by the compositor, every program mapped a window, no GTK theme errors, no OOM kills |
+| `tests/compositor/headless-test.sh` | 18/18; the lock check now accepts strata-lock taking over a locker that died |
 
 ## 10. Known gaps and Phase 6 TODO list
 
