@@ -79,4 +79,43 @@ files start-up reads and replays them from the second boot on.
 
 ## 5. Known limitations
 
-LIMITATIONS
+Everything below is known, deliberate or measured; none of it is hidden in
+the code. "Not done" items are listed with what doing them would cost.
+
+### 5.1 Not verified on real hardware
+
+| Item | Why |
+|---|---|
+| Boot time, animation frame rate and idle CPU on a real 2008 machine | the test host has no KVM: QEMU emulates the CPU, so boot takes about 110 s instead of the budgeted 12–20 s and idle CPU includes the emulator's interrupt overhead. Memory figures are valid. `strata-bench` (§4) gives the real numbers on a real machine |
+| Boot prefetch gain on an HDD | the live system runs from a squashfs image, where prefetch correctly does nothing; the throttled-disk install test is an upper bound with an emulated CPU |
+| Bluetooth row, night light, Wi-Fi with real chips, suspend/resume, laptop lid and backlight, battery | QEMU has no Bluetooth adapter, gamma ramps, Wi-Fi, battery or backlight; these code paths are built but have not run (the battery tier cap is tested through the compositor's action, not a real battery) |
+| GPU rendering (GLES2) on Intel GMA/X3100, Radeon, GeForce | every test runs with software rendering (pixman), the fallback for machines without a usable GPU; the GLES2 path is wlroots' own |
+
+### 5.2 Not done
+
+| Item | Cost or reason |
+|---|---|
+| Screen magnifier | a scaled re-render around the pointer on every frame: the most expensive thing STRATA could do on pixman, and it must be measured on Atom-class machines first. Text size (to 200 %), pointer size and high contrast are there |
+| Screen reader for the shell's own surfaces (Spine, lens, strata) | Orca reads programs; the shell has no AT-SPI tree, which needs the at-spi2 bus in every session |
+| Translations | the interface is English only; the code has no gettext markup yet |
+| VPN in Settings | ConnMan's VPN plugins need agent dialogs; `connmanctl` works from a terminal |
+| Touchscreens, drawing tablets, pointer constraints (games), input methods | not handled by the compositor |
+| Images inside notifications (`image-data`) | the toast shows the sending program's icon instead |
+| Removing a program installed from the Settings search | the search shows "installed"; `sudo apt remove` works |
+| i686 (32-bit) build | the scripts exist; the PAE kernel build (1–3 h) and its tests were never run |
+| Secure Boot | the installed system uses unsigned GRUB: Secure Boot must be off (machines of 2008 have none) |
+| Resizing an existing partition in the installer | not planned (ARCHITECTURE.md T10): the installer points to GParted |
+| Session choice in the greeter | by design: STRATA has one session |
+
+### 5.3 Known behaviour
+
+| Item | Detail |
+|---|---|
+| Theme changes reach foot and Qt programs at their next start | GTK 3 programs follow at once ([APPS.md](APPS.md) §3) |
+| Qt programs (Falkon, qpdfview) | STRATA's colours and fonts with Qt's Fusion shapes (T23) |
+| The ISO is 862 MiB | USB stick or DVD; it no longer fits a CD (T26) |
+| The shell restarts at most 3 times a minute | after that the session stays without it; Super+Return still opens a terminal (T28) |
+| Sticky keys do not latch Super | tapping Super opens the lens (T22) |
+| Without a GPU, mpv uses `vo=wlshm` | CPU scaling instead of OpenGL on llvmpipe (T25) |
+| Encrypted installs use LUKS2 with PBKDF2 | Argon2 would need too much RAM to unlock on 1 GB (T10) |
+| Most Wi-Fi chips of the period need non-free firmware | the standard image includes it; the `free` variant does not (T1) |
