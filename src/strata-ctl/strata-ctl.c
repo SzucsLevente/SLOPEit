@@ -149,7 +149,8 @@ int main(int argc, char **argv)
 			"Usage: strata-ctl state [--json] | watch | ACTION [ARGUMENT]\n"
 			"Actions are the ones used in keys.conf, e.g.\n"
 			"  strata-ctl level 2        strata-ctl pair left      strata-ctl float\n"
-			"  strata-ctl spawn terminal strata-ctl visual-mode lite\n");
+			"  strata-ctl spawn terminal strata-ctl visual-mode lite\n"
+			"  strata-ctl stats          frame statistics since start or \"stats reset\"\n");
 		return argc < 2 ? 2 : 0;
 	}
 	struct wl_display *dpy = wl_display_connect(NULL);
@@ -176,6 +177,21 @@ int main(int argc, char **argv)
 	} else {
 		strata_shell_manager_v1_run_action(manager, argv[1], argc > 2 ? argv[2] : NULL);
 		wl_display_roundtrip(dpy);
+		/* "stats": the compositor has written the file by the time the
+		 * roundtrip returns; print it. */
+		if (!strcmp(argv[1], "stats") && argc < 3) {
+			const char *rt = getenv("XDG_RUNTIME_DIR");
+			char path[512], line[512];
+			snprintf(path, sizeof path, "%s/strata-wm-stats", rt ? rt : "/tmp");
+			FILE *f = fopen(path, "r");
+			if (!f) {
+				fprintf(stderr, "strata-ctl: no statistics at %s\n", path);
+				return 1;
+			}
+			while (fgets(line, sizeof line, f))
+				fputs(line, stdout);
+			fclose(f);
+		}
 	}
 	strata_shell_manager_v1_destroy(manager);
 	wl_display_disconnect(dpy);

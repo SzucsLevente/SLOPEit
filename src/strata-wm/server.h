@@ -308,6 +308,8 @@ struct server {
 void server_spawn(struct server *s, const char *command);
 void server_reload(struct server *s);
 uint64_t now_ms(void);
+uint64_t now_us(void);
+const char *tier_name(enum tier t);
 
 /* output.c */
 void output_init(struct server *s);
@@ -380,6 +382,14 @@ void input_init(struct server *s);
 void input_apply_keyboard_config(struct server *s);
 void a11y_set_sticky(struct server *s, bool on, bool announce);
 void input_apply_a11y_config(struct server *s);
+
+/* stats.c */
+void stats_reset(void);
+void stats_frame(uint64_t render_us, bool animating);
+void stats_interval(uint64_t interval_ms, bool late);
+void stats_guard_trip(void);
+void stats_tier_change(void);
+void stats_write(struct server *s);
 void seat_focus_surface(struct server *s, struct wlr_surface *surface);
 void cursor_begin_grab(struct server *s, struct view *v, enum cursor_mode mode, uint32_t edges);
 void cursor_refocus(struct server *s);

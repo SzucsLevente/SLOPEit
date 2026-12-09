@@ -12,7 +12,13 @@ memory, and a screenshot of the login screen.
 Examples:
   tests/qemu/install-test.py build/out/strata-0.5-amd64-standard.iso
   tests/qemu/install-test.py ISO --firmware uefi --encrypt
-  tests/qemu/install-test.py ISO --mode free --prepare-free    # a disk with an old partition
+  tests/qemu/install-test.py ISO --mode free                   # a disk with an old partition kept
+  tests/qemu/install-test.py ISO --hdd --bench   # boot from a throttled "2008 hard disk", run strata-bench
+
+--hdd limits the installed system's disk to 60 MB/s and 90 operations per
+second, about what a 5400 rpm laptop drive of 2008 delivers (QEMU throttling;
+the CPU is still emulated, so the result is an upper bound). --bench logs the
+user in automatically and runs strata-bench in the desktop session.
 """
 import argparse
 import importlib.util
@@ -126,13 +132,15 @@ def main():
     ap.add_argument("--disk", default=None, help="disk size (default 16G; 24G for --mode free)")
     ap.add_argument("--report", default="tests/out/install")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--hdd", action="store_true", help="throttle the installed system's disk like a 2008 laptop drive")
+    ap.add_argument("--bench", action="store_true", help="autologin and run strata-bench in the installed desktop")
     ap.add_argument("--agent", action="store_true",
                     help="before installing, test the polkit agent in the live session (types the password)")
     args = ap.parse_args()
     if not args.disk:
         args.disk = "24G" if args.mode == "free" else "16G"
     os.makedirs(args.report, exist_ok=True)
-    name = f"install-{args.firmware}-{args.mode}{'-luks' if args.encrypt else ''}"
+    name = f"install-{args.firmware}-{args.mode}{'-luks' if args.encrypt else ''}{'-hdd' if args.hdd else ''}{'-bench' if args.bench else ''}"
     report = {"iso": os.path.abspath(args.iso), "firmware": args.firmware, "mode": args.mode,
               "encrypt": args.encrypt, "ok": False}
     qa = argparse.Namespace(arch="amd64", no_kvm=False, cpu="core2duo", smp=2, mem=args.mem, iso=args.iso,
@@ -161,7 +169,7 @@ def main():
             answers = {
                 "MODE": args.mode, "DISK": "/dev/sda", "ENCRYPT": "yes" if args.encrypt else "no",
                 "FULLNAME": "Alex Rivera", "LOGIN": USER, "HOSTNAME": "alex-pc", "TIMEZONE": "Europe/Budapest",
-                "LOCALE": "en_US.UTF-8", "KEYMAP": "hu", "KEYVARIANT": "", "AUTOLOGIN": "no", "SWAPFILE": "no",
+                "LOCALE": "en_US.UTF-8", "KEYMAP": "hu", "KEYVARIANT": "", "AUTOLOGIN": "yes" if args.bench else "no", "SWAPFILE": "no",
                 "CONSOLE": "serial",
             }
             text = "\\n".join(f"{k}={v}" for k, v in answers.items())
@@ -185,7 +193,12 @@ def main():
             return 1
 
         # ---- phase 2: boot the installed system
-        g = bt.Guest(strip_cdrom(cmd), os.path.join(args.report, name + ".installed.log"), args.verbose)
+        boot_cmd = strip_cdrom(cmd)
+        if args.hdd:
+            boot_cmd = [a.replace(f"file={disk},if=none,id=d0",
+                                  f"file={disk},if=none,id=d0,throttling.bps-total=60000000,throttling.iops-total=90")
+                        for a in boot_cmd]
+        g = bt.Guest(boot_cmd, os.path.join(args.report, name + ".installed.log"), args.verbose)
         try:
             if args.encrypt:
                 g.expect([r"Please unlock disk", r"Enter passphrase"], timeout=900)
@@ -232,6 +245,14 @@ def main():
             mem = dict(re.findall(r"^(\w+):\s+(\d+) kB", probes["meminfo"], re.M))
             if mem:
                 report["used_mib"] = round((int(mem["MemTotal"]) - int(mem["MemAvailable"])) / 1024, 1)
+            if args.bench:
+                del checks["no_autologin"]
+                r_ = g.run(f"for i in $(seq 600); do [ -s /run/user/$(id -u)/strata-desktop-ready ] && break; sleep 1; done; "
+                           f"XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 strata-bench --seconds 60 --apps "
+                           f"--out /tmp/bench >/dev/null 2>&1; cat /tmp/bench/strata-bench-*.txt", 3600)
+                report["bench"] = r_
+                print("  " + r_.replace("\n", "\n  "))
+                checks["bench_ran"] = "RESULT:" in r_
             for k, v in checks.items():
                 print(f"  {'PASS' if v else 'FAIL'}  {k}")
             print(f"  memory in use: {report.get('used_mib')} MiB; {probes['systemd_analyze'].splitlines()[0]}")

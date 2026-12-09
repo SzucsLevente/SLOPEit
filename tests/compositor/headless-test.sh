@@ -122,6 +122,23 @@ strata-ctl visual-mode still
 check "visual tier can be pinned to STILL" grep -q 'visual tier: still' <(strata-ctl state)
 strata-ctl visual-mode auto
 
+# --- frame statistics: animations at FULL, idle frames ---------------------------------
+strata-ctl visual-mode full
+strata-ctl stats reset
+for _ in 1 2 3 4; do strata-ctl level 2; sleep 0.5; strata-ctl level 1; sleep 0.5; done
+strata-ctl stats > "$OUT/stats-anim.txt"
+sed 's/^/      /' "$OUT/stats-anim.txt"
+stat() { awk -F= -v k="$1" '$1 == k {print $2}' "$OUT/stats-anim.txt"; }
+check "level switches animated (frame statistics recorded)" test "$(stat anim_intervals)" -gt 20
+check "composing a frame stays under the 16.7 ms budget (p95)" \
+	awk -v p="$(stat render_ms_p95)" 'BEGIN { exit !(p < 16.7) }'
+strata-ctl stats reset
+sleep 10
+strata-ctl stats > "$OUT/stats-idle.txt"
+check "no frames while nothing changes (10 s idle)" \
+	awk -F= '$1 == "frames" { exit !($2 <= 2) }' "$OUT/stats-idle.txt"
+strata-ctl visual-mode auto
+
 # --- resource use -----------------------------------------------------------------------
 sleep 2
 rss=$(awk '/^VmRSS/ {print $2}' /proc/$WM/status)

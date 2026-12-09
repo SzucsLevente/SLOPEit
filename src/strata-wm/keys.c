@@ -361,6 +361,12 @@ void action_run(struct server *s, const char *a, const char *arg)
 	else if (!strcmp(a, "slow-keys")) {
 		s->a11y.slow = arg ? !strcmp(arg, "on") : !s->a11y.slow;
 		ipc_send_stratum(s, "a11y-changed", s->a11y.slow ? "slow-keys on" : "slow-keys off");
+	} else if (!strcmp(a, "stats")) {
+		/* strata-ctl stats [reset]: tests and strata-bench (stats.c). */
+		if (arg && !strcmp(arg, "reset"))
+			stats_reset();
+		else
+			stats_write(s);
 	} else if (!strcmp(a, "zoom"))
 		LOG(INFO, "the screen magnifier is not available in this release");
 	else

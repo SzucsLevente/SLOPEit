@@ -144,7 +144,7 @@ finish_deb "$p" strata-theme "$ARCH" "$(shlibs /usr/bin/strata-themegen)"
 
 # --- strata-wm ---------------------------------------------------------------------
 p=$WORK/strata-wm
-take "$p" /usr/bin/strata-wm /usr/bin/strata-ctl /usr/bin/strata-session \
+take "$p" /usr/bin/strata-wm /usr/bin/strata-ctl /usr/bin/strata-bench /usr/bin/strata-session \
 	/usr/share/wayland-sessions/strata.desktop /usr/share/strata/defaults
 write_copyright "$p" strata-wm
 finish_deb "$p" strata-wm "$ARCH" "$(shlibs /usr/bin/strata-wm /usr/bin/strata-ctl)"

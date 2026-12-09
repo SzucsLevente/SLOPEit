@@ -160,7 +160,7 @@ void probe_run(struct probe_result *r, int width, int height, bool software)
 		 r->mem_mb, r->frame_ms, width, height);
 }
 
-static const char *tier_name(enum tier t)
+const char *tier_name(enum tier t)
 {
 	return t == TIER_FULL ? "full" : t == TIER_LITE ? "lite" : "still";
 }
@@ -186,6 +186,8 @@ static void write_tier_env(struct server *s)
 
 void tier_set(struct server *s, enum tier t, const char *reason)
 {
+	if (t != s->tier)
+		stats_tier_change();
 	s->tier = t;
 	snprintf(s->tier_reason, sizeof s->tier_reason, "%s", reason);
 	s->missed_streak = 0;
@@ -227,9 +229,10 @@ void tier_init(struct server *s)
 
 void tier_frame_report(struct server *s, uint64_t interval_ms)
 {
+	bool late = interval_ms > FRAME_BUDGET_MS * LATE_FACTOR;
 	s->anim_stats.frames++;
-	if (interval_ms > FRAME_BUDGET_MS * LATE_FACTOR)
-		s->anim_stats.missed++;
+	s->anim_stats.missed += late;
+	stats_interval(interval_ms, late);
 }
 
 void tier_anim_finished(struct server *s)
@@ -247,6 +250,7 @@ void tier_anim_finished(struct server *s)
 		snprintf(reason, sizeof reason,
 			 "runtime guard: %d of %d animation frames were late, reduced to keep STRATA responsive",
 			 missed, frames);
+		stats_guard_trip();
 		tier_set(s, s->tier + 1, reason);
 		ipc_send_stratum(s, "notify-tier", reason);
 	}

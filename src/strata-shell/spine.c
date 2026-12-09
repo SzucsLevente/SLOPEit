@@ -11,6 +11,9 @@
 
 #include "shell.h"
 
+#include <time.h>
+#include <unistd.h>
+
 enum region_kind { R_LENS, R_CONTEXT, R_LEVEL, R_NEWLEVEL, R_GAUGE, R_NET, R_SOUND, R_BATTERY, R_NOTES, R_CLOCK };
 
 struct region {
@@ -41,8 +44,31 @@ static void separator(struct sd_canvas *c, int y, int w)
 	sd_fill(c, col(STRATA_COLOR_LINE), scaled(c, 6), scaled(c, y), w - scaled(c, 12), scaled(c, 1) > 0 ? scaled(c, 1) : 1);
 }
 
+/* The desktop is usable once the Spine is drawn: record when, in seconds since
+ * the kernel started, for strata-bench (boot-to-desktop time). */
+static void mark_desktop_ready(void)
+{
+	struct timespec ts;
+	if (clock_gettime(CLOCK_BOOTTIME, &ts) < 0)
+		return;
+	char path[512];
+	snprintf(path, sizeof path, "%s/strata-desktop-ready", g_get_user_runtime_dir());
+	if (access(path, F_OK) == 0)
+		return; /* a restarted shell is not a new boot */
+	FILE *f = fopen(path, "we");
+	if (f) {
+		fprintf(f, "%.2f\n", ts.tv_sec + ts.tv_nsec / 1e9);
+		fclose(f);
+	}
+}
+
 static void draw(struct sui_surface *s, struct sd_canvas *c)
 {
+	static bool first = true;
+	if (first) {
+		first = false;
+		mark_desktop_ready();
+	}
 	(void)s;
 	int W = c->width, lw = spine_width(), H = s->height;
 	nregions = 0;

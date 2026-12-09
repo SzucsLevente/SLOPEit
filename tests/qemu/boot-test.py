@@ -157,6 +157,8 @@ DESKTOP_PROBES = [
                       "org.freedesktop.Notifications Notify susssasa{sv}i STRATA 0 '' 'Live system' "
                       "'Booted in QEMU without GPU acceleration' 0 0 -1 2>&1; "
                       "strata-ctl lens; sleep 3"),
+    ("desktop_bench", "XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 strata-bench --seconds 60 "
+                      "--out /tmp/bench >/dev/null 2>&1; cat /tmp/bench/strata-bench-*.txt 2>/dev/null || echo 'strata-bench not run'"),
     ("desktop_rss", "for p in strata-wm strata-shell foot; do pid=$(pgrep -x $p | head -n 1); [ -n \"$pid\" ] && "
                     "echo \"$p rss=$(awk '/^VmRSS/{print $2}' /proc/$pid/status)kB "
                     "anon=$(sudo awk '/^Pss_Anon/{print $2}' /proc/$pid/smaps_rollup)kB\"; done"),
@@ -312,6 +314,7 @@ def main():
                 print(f"  desktop: {'running' if report['desktop_ok'] else 'NOT running'}, "
                       f"memory in use with compositor + shell + terminal: {report.get('desktop_used_mib')} MiB")
                 print(f"  {results['desktop_rss']}")
+                print("  " + results["desktop_bench"].replace("\n", "\n  "))
             report["ok"] = True
             print(f"  memory in use (MemTotal - MemAvailable): {report.get('used_mib')} MiB")
             print(f"  systemd-analyze: {results['systemd_analyze'].splitlines()[0] if results['systemd_analyze'] else '?'}")

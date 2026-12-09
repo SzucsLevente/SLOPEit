@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # STRATA: all compiled components in one Meson project.
 project('strata', 'c',
-  version : '0.6',
+  version : '0.7',
   license : 'GPL-3.0-or-later',
   meson_version : '>= 1.0',
   default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release', 'b_ndebug=if-release'])
@@ -31,6 +31,7 @@ if get_option('desktop')
   subdir('src/strata-install')
   subdir('src/strata-admin')
   subdir('src/strata-ctl')
+  subdir('src/strata-bench')
   subdir('src/strata-themegen')
   subdir('data')
   subdir('theme')

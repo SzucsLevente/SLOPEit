@@ -1,0 +1,249 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# strata-bench: measure this machine against STRATA's budgets.
+#
+#   strata-bench [--quick] [--apps] [--seconds N] [--out DIR]
+#
+# Run it from a terminal in a STRATA session, as yourself, a minute or two
+# after login with no other program open. It measures, and compares with the
+# budgets in docs/ARCHITECTURE.md §9:
+#
+#   boot      firmware/loader/kernel/system times (systemd-analyze) and the
+#             time from kernel start to the drawn desktop      budget < 20 s
+#   memory    MemTotal - MemAvailable with nothing open       budget < 250 MB
+#   idle CPU  busy share of all CPUs over N s (default 60)    budget < 1 %
+#   wake-ups  of strata-wm, strata-shell, the polkit agent    budget < 30/s
+#             plus system-wide context switches, interrupts, top processes
+#   disk      sectors written to real disks while idle        budget: none
+#   motion    level-switch animations at FULL: average frame rate, late
+#             frames, time to compose a frame; the tier AUTO picked and why
+#   programs  (--apps) start time and memory of foot, Settings, the file
+#             manager, the text editor and the browser
+#
+# The visual mode is set to FULL only for the animation test and put back.
+# Results go to the terminal and to ~/strata-bench-DATE.txt and .json.
+set -u
+export LC_ALL=C
+
+SECONDS_IDLE=60 QUICK=0 APPS=0 OUT=$HOME
+while [ $# -gt 0 ]; do
+	case $1 in
+		--quick) QUICK=1 SECONDS_IDLE=15; shift ;;
+		--apps) APPS=1; shift ;;
+		--seconds) SECONDS_IDLE=$2; shift 2 ;;
+		--out) OUT=$2; shift 2 ;;
+		-h|--help) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		*) echo "strata-bench: unknown option $1 (see --help)" >&2; exit 2 ;;
+	esac
+done
+case $SECONDS_IDLE in ''|*[!0-9]*) echo "strata-bench: --seconds needs a number" >&2; exit 2 ;; esac
+
+uid=$(id -u)
+: "${XDG_RUNTIME_DIR:=/run/user/$uid}"
+export XDG_RUNTIME_DIR
+[ -n "${WAYLAND_DISPLAY:-}" ] || export WAYLAND_DISPLAY=wayland-0
+stamp=$(date +%Y%m%d-%H%M)
+txt=$OUT/strata-bench-$stamp.txt
+json=$OUT/strata-bench-$stamp.json
+mkdir -p "$OUT"
+: > "$txt"
+JSON=""
+pass=0 warn=0
+
+say() { printf '%s\n' "$*" | tee -a "$txt"; }
+kv() { JSON="$JSON\"$1\": $2, "; }                 # number
+kvs() { JSON="$JSON\"$1\": \"$(printf '%s' "$2" | sed 's/["\\]/\\&/g')\", "; }
+verdict() { # NAME VALUE BUDGET UNIT: VALUE < BUDGET passes
+	if awk -v v="$2" -v b="$3" 'BEGIN { exit !(v + 0 < b + 0) }'; then
+		say "  [ ok ] $1: $2 $4 (budget < $3 $4)"; pass=$((pass + 1))
+	else
+		say "  [over] $1: $2 $4 (budget < $3 $4)"; warn=$((warn + 1))
+	fi
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+
+say "STRATA benchmark, $(date '+%Y-%m-%d %H:%M')"
+say ""
+
+# ---------------------------------------------------------------- machine
+cpu=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)
+cores=$(grep -c '^processor' /proc/cpuinfo)
+memtotal=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
+gpu=$(for c in /sys/class/drm/card[0-9]; do [ -e "$c/device/driver" ] && basename "$(readlink "$c/device/driver")"; done | sort -u | paste -sd, -)
+disk=$(findmnt -n -o SOURCE / 2>/dev/null)
+rot=""
+for b in /sys/block/*; do
+	case ${b##*/} in loop*|ram*|zram*|sr*) continue ;; esac
+	[ -r "$b/queue/rotational" ] && rot="$rot${rot:+, }${b##*/}=$( [ "$(cat "$b/queue/rotational")" = 1 ] && echo HDD || echo SSD)"
+done
+os=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-?}")
+say "Machine: $cpu, $cores CPU(s), $memtotal MiB RAM"
+say "Graphics: ${gpu:-none found}; root on $disk ($rot)"
+say "System: $os, kernel $(uname -r)"
+kvs cpu "$cpu"; kv cores "$cores"; kv mem_total_mib "$memtotal"; kvs gpu_driver "${gpu:-}"; kvs disks "$rot"
+say ""
+
+# ------------------------------------------------------------------- boot
+say "BOOT"
+if have systemd-analyze; then
+	sa=$(systemd-analyze time 2>/dev/null | head -n 1)
+	say "  systemd-analyze: ${sa:-not available}"
+	kvs systemd_analyze "$sa"
+	loader=$(printf '%s' "$sa" | sed -n 's/.* \([0-9.]*\)s (loader).*/\1/p')
+fi
+ready_file=$XDG_RUNTIME_DIR/strata-desktop-ready
+if [ -r "$ready_file" ]; then
+	ready=$(cat "$ready_file")
+	# The desktop mark counts from kernel start; the loader time (if the
+	# firmware reports it) is added, as the budget starts at the bootloader.
+	total=$(awk -v r="$ready" -v l="${loader:-0}" 'BEGIN { printf "%.1f", r + l }')
+	say "  desktop drawn ${ready} s after the kernel started${loader:+ (+ ${loader} s in the bootloader)}"
+	kv desktop_ready_s "$ready"
+	verdict "bootloader to desktop" "$total" 20 s
+	say "  note: the first boot after installing is slower; boot prefetch learns the files it reads"
+else
+	say "  the desktop-ready mark is missing (is this a STRATA session?)"
+fi
+blame=$(systemd-analyze blame --no-pager 2>/dev/null | head -n 5 | sed 's/^ *//' | paste -sd';' -)
+[ -n "$blame" ] && say "  slowest units: $(printf '%s' "$blame" | sed 's/;/, /g')"
+say ""
+
+# ----------------------------------------------------------------- memory
+say "MEMORY (nothing open but the desktop)"
+avail=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
+used=$((memtotal - avail))
+kv idle_used_mib "$used"
+verdict "in use (MemTotal - MemAvailable)" "$used" 250 MiB
+open=$(strata-ctl state 2>/dev/null | grep -c 'id=')
+[ "${open:-0}" -gt 1 ] && say "  note: $open windows are open; close them for a comparable figure"
+say "  largest processes (RSS, MiB): $(ps -eo rss=,comm= --sort=-rss | head -n 8 | awk '{printf "%s %d, ", $2, $1/1024}' | sed 's/, $//')"
+zram=$(awk 'NR > 1 && $1 ~ /zram/ {printf "%d", $4 / 1024}' /proc/swaps)
+[ -n "$zram" ] && say "  zram swap in use: $zram MiB"
+say ""
+
+# ---------------------------------------------------- idle CPU, wake-ups, disk
+say "IDLE ($SECONDS_IDLE s, do not touch the machine)"
+cpu_sample() { awk '/^cpu / {print $2+$3+$4+$7+$8, $2+$3+$4+$5+$6+$7+$8}' /proc/stat; }
+counter() { awk -v k="$1" '$1 == k {print $2}' /proc/stat; }
+disks=$(for b in /sys/block/*; do case ${b##*/} in loop*|ram*|zram*|sr*|dm-*) ;; *) printf '%s ' "${b##*/}" ;; esac; done)
+disk_writes() { # sectors written to whole real disks (not zram, not partitions twice)
+	awk -v list=" $disks" 'index(list, " " $3 " ") {s += $10} END {print s + 0}' /proc/diskstats
+}
+wakeups() { # "NAME SWITCHES" for STRATA's resident processes (voluntary context switches = wake-ups)
+	for n in strata-wm strata-shell strata-polkit-agent; do
+		for pid in $(pgrep -x -u "$uid" "$(printf '%.15s' "$n")"); do
+			printf '%s %s\n' "$n" "$(awk '/^voluntary_ctxt_switches/ {print $2}' "/proc/$pid/status" 2>/dev/null)"
+		done
+	done
+}
+proc_ticks() { # "PID TICKS NAME" per process; names may contain spaces
+	for d in /proc/[0-9]*; do
+		cat "$d/stat" 2>/dev/null
+		echo
+	done | sed -n -E 's/^([0-9]+) \((.*)\) (.*)$/\1|\2|\3/p' |
+		awk -F'|' '{ split($3, r, " "); gsub(/ /, "_", $2); print $1, r[12] + r[13], $2 }'
+}
+set -- $(cpu_sample); b0=$1 t0=$2
+c0=$(counter ctxt); i0=$(counter intr); w0=$(disk_writes)
+proc_ticks > "$XDG_RUNTIME_DIR/bench.p0"
+wakeups > "$XDG_RUNTIME_DIR/bench.w0"
+sleep "$SECONDS_IDLE"
+set -- $(cpu_sample); b1=$1 t1=$2
+c1=$(counter ctxt); i1=$(counter intr); w1=$(disk_writes)
+proc_ticks > "$XDG_RUNTIME_DIR/bench.p1"
+wakeups > "$XDG_RUNTIME_DIR/bench.w1"
+busy=$(awk -v b0="$b0" -v b1="$b1" -v t0="$t0" -v t1="$t1" 'BEGIN { printf "%.2f", (t1 > t0) ? 100 * (b1 - b0) / (t1 - t0) : 0 }')
+ctxt=$(( (c1 - c0) / SECONDS_IDLE )); intr=$(( (i1 - i0) / SECONDS_IDLE ))
+wkb=$(( (w1 - w0) / 2 ))
+kv idle_cpu_percent "$busy"; kv context_switches_per_s "$ctxt"; kv interrupts_per_s "$intr"; kv idle_disk_write_kb "$wkb"
+verdict "CPU busy" "$busy" 1 %
+say "  context switches $ctxt/s, interrupts $intr/s"
+top=$(awk 'NR == FNR { a[$1] = $2; next } ($1 in a) && $2 - a[$1] > 0 { printf "%s %d\n", $3, $2 - a[$1] }' \
+	"$XDG_RUNTIME_DIR/bench.p0" "$XDG_RUNTIME_DIR/bench.p1" | sort -k2 -n -r | head -n 5 |
+	awk -v hz="$(getconf CLK_TCK)" '{printf "%s %d ms, ", $1, $2 * 1000 / hz}' | sed 's/, $//')
+say "  CPU time by process: ${top:-none measurable}"
+wk=$(awk -v t="$SECONDS_IDLE" 'NR == FNR { a[$1] += $2; next } { b[$1] += $2 } END { s = 0; for (k in b) s += b[k] - a[k]; printf "%.1f", s / t }' \
+	"$XDG_RUNTIME_DIR/bench.w0" "$XDG_RUNTIME_DIR/bench.w1")
+wkd=$(awk -v t="$SECONDS_IDLE" 'NR == FNR { a[$1] += $2; next } { b[$1] += $2 } END { for (k in b) printf "%s %.1f/s, ", k, (b[k] - a[k]) / t }' \
+	"$XDG_RUNTIME_DIR/bench.w0" "$XDG_RUNTIME_DIR/bench.w1" | sed 's/, $//')
+rm -f "$XDG_RUNTIME_DIR/bench.w0" "$XDG_RUNTIME_DIR/bench.w1"
+kv strata_wakeups_per_s "$wk"
+verdict "STRATA wake-ups" "$wk" 30 /s
+[ -n "$wkd" ] && say "  ($wkd)"
+rm -f "$XDG_RUNTIME_DIR/bench.p0" "$XDG_RUNTIME_DIR/bench.p1"
+say "  written to disk: $wkb kB in $SECONDS_IDLE s$( [ "$wkb" -gt 0 ] && echo ' (journal, browser profiles or updatedb can cause this)')"
+say ""
+
+# ----------------------------------------------------------------- motion
+say "MOTION"
+if have strata-ctl && strata-ctl stats >/dev/null 2>&1; then
+	mode=$(awk -F' *= *' '/^\[performance\]/ {p = 1; next} /^\[/ {p = 0} p && $1 == "visual-mode" {print $2}' \
+		"${XDG_CONFIG_HOME:-$HOME/.config}/strata/strata.conf" 2>/dev/null)
+	auto=$(strata-ctl stats | sed -n 's/^tier_reason=//p')
+	tier=$(strata-ctl stats | sed -n 's/^tier=//p')
+	say "  visual mode now: $tier ($auto)"
+	kvs tier "$tier"; kvs tier_reason "$auto"
+	strata-ctl visual-mode full >/dev/null
+	level=$(strata-ctl state | sed -n 's/^level \([0-9]*\) \[current\].*/\1/p' | head -n 1)
+	strata-ctl stats reset >/dev/null
+	n=0
+	while [ $n -lt 6 ]; do
+		strata-ctl level $(( ${level:-1} + 1 )) >/dev/null 2>&1; sleep 0.6
+		strata-ctl level "${level:-1}" >/dev/null 2>&1; sleep 0.6
+		n=$((n + 1))
+	done
+	st=$(strata-ctl stats)
+	strata-ctl visual-mode "${mode:-auto}" >/dev/null
+	get() { printf '%s\n' "$st" | sed -n "s/^$1=//p"; }
+	fps=$(get anim_fps_avg); late=$(get anim_late); iv=$(get anim_intervals)
+	p95=$(get render_ms_p95); avg=$(get render_ms_avg); renderer=$(get renderer)
+	kv anim_fps "${fps:-0}"; kv anim_late "${late:-0}"; kv anim_intervals "${iv:-0}"
+	kv render_ms_p95 "${p95:-0}"; kv render_ms_avg "${avg:-0}"; kvs renderer "$renderer"
+	say "  renderer: $renderer; at FULL, 12 level switches: ${iv:-0} frame intervals, ${fps:-0} fps average, ${late:-0} late"
+	say "  composing a frame: ${avg:-?} ms average, ${p95:-?} ms for 95 % of frames"
+	if awk -v f="${fps:-0}" 'BEGIN { exit !(f >= 55) }'; then
+		say "  [ ok ] animations hold 60 fps at FULL"; pass=$((pass + 1))
+	elif [ "$tier" != full ]; then
+		say "  [ ok ] FULL is slower here (${fps} fps); AUTO already chose $tier, which degrades gracefully"; pass=$((pass + 1))
+	else
+		say "  [over] FULL runs at ${fps} fps and AUTO kept FULL; the runtime guard steps down after two janky animations"
+		warn=$((warn + 1))
+	fi
+else
+	say "  strata-ctl is not reachable (run this inside a STRATA session)"
+fi
+say ""
+
+# --------------------------------------------------------------- programs
+if [ "$APPS" = 1 ] && [ "$QUICK" = 0 ]; then
+	say "PROGRAMS (time to first window, memory taken from MemAvailable)"
+	SL=/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/app.slice
+	for spec in "foot:foot" "settings:strata-settings" "files:pcmanfm" "editor:mousepad" "browser:falkon about:blank"; do
+		name=${spec%%:*} cmd=${spec#*:}
+		have "${cmd%% *}" || { say "  $name: ${cmd%% *} is not installed"; continue; }
+		w0=$(strata-ctl state | grep -c 'id='); a0=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+		ls "$SL" 2>/dev/null > "$XDG_RUNTIME_DIR/bench.scopes"
+		t0=$(date +%s%N)
+		strata-ctl exec "$cmd"
+		ms=-1 i=0
+		while [ $i -lt 600 ]; do
+			if [ "$(strata-ctl state | grep -c 'id=')" -gt "$w0" ]; then ms=$(( ($(date +%s%N) - t0) / 1000000 )); break; fi
+			sleep 0.1; i=$((i + 1))
+		done
+		sleep 5
+		a1=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+		mib=$(( (a0 - a1) / 1024 ))
+		say "  $name: $( [ "$ms" -ge 0 ] && echo "$ms ms" || echo 'no window in 60 s'), $mib MiB"
+		kv "app_${name}_ms" "$ms"; kv "app_${name}_mib" "$mib"
+		scope=$(ls "$SL" 2>/dev/null | grep -vxF -f "$XDG_RUNTIME_DIR/bench.scopes" | grep '\.scope$' | head -n 1)
+		if [ -n "$scope" ]; then systemctl --user stop "$scope" 2>/dev/null; else strata-ctl close; fi
+		sleep 3
+	done
+	rm -f "$XDG_RUNTIME_DIR/bench.scopes"
+	say ""
+fi
+
+say "RESULT: $pass within budget, $warn over"
+kv within_budget "$pass"; kv over_budget "$warn"
+printf '{%s"version": 1}\n' "$JSON" > "$json"
+say "Saved: $txt and $json"

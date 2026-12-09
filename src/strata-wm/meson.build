@@ -12,7 +12,7 @@ if have_xwayland
 endif
 executable('strata-wm',
   'main.c', 'output.c', 'layer.c', 'view.c', 'xwayland.c', 'layout.c', 'ridge.c',
-  'input.c', 'keys.c', 'anim.c', 'lock.c', 'protocols.c', 'ipc.c',
+  'input.c', 'keys.c', 'anim.c', 'lock.c', 'protocols.c', 'ipc.c', 'stats.c',
   protocol_headers, strata_shell_code,
   c_args : ['-DHAVE_XWAYLAND=@0@'.format(have_xwayland ? 1 : 0)],
   dependencies : deps,

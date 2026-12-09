@@ -76,7 +76,9 @@ static void output_frame(struct wl_listener *l, void *data)
 		tier_frame_report(s, t - o->last_frame_ms);
 	o->last_frame_ms = animating ? t : 0;
 
+	uint64_t t0 = now_us();
 	wlr_scene_output_commit(o->scene_output, NULL);
+	stats_frame(now_us() - t0, animating);
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(o->scene_output, &now);
