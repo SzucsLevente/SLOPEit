@@ -130,6 +130,8 @@ strata-ctl stats > "$OUT/stats-anim.txt"
 sed 's/^/      /' "$OUT/stats-anim.txt"
 stat() { awk -F= -v k="$1" '$1 == k {print $2}' "$OUT/stats-anim.txt"; }
 check "level switches animated (frame statistics recorded)" test "$(stat anim_intervals)" -gt 20
+check "animation frames are paced to the 60 Hz output (no faster than refresh)" \
+	awk -v f="$(stat anim_fps_avg)" 'BEGIN { exit !(f > 50 && f < 66) }'
 check "composing a frame stays under the 16.7 ms budget (p95)" \
 	awk -v p="$(stat render_ms_p95)" 'BEGIN { exit !(p < 16.7) }'
 strata-ctl stats reset

@@ -209,7 +209,10 @@ if have strata-ctl && strata-ctl stats >/dev/null 2>&1; then
 	kv render_ms_p95 "${p95:-0}"; kv render_ms_avg "${avg:-0}"; kvs renderer "$renderer"
 	say "  renderer: $renderer; at FULL, 12 level switches: ${iv:-0} frame intervals, ${fps:-0} fps average, ${late:-0} late"
 	say "  composing a frame: ${avg:-?} ms average, ${p95:-?} ms for 95 % of frames"
-	if awk -v f="${fps:-0}" -v p="${p95:-99}" 'BEGIN { exit !(f >= 55 && p < 16.7) }'; then
+	if awk -v f="${fps:-0}" 'BEGIN { exit !(f > 75) }'; then
+		say "  [over] animations run at ${fps} fps: frames are not paced to the display, which wastes CPU"
+		warn=$((warn + 1))
+	elif awk -v f="${fps:-0}" -v p="${p95:-99}" 'BEGIN { exit !(f >= 55 && p < 16.7) }'; then
 		say "  [ ok ] animations hold 60 fps at FULL, frames composed within the 16.7 ms budget"; pass=$((pass + 1))
 	elif [ "$tier" != full ]; then
 		say "  [ ok ] FULL is too slow here (${fps} fps, ${p95} ms per frame); AUTO chose $tier, which degrades gracefully"; pass=$((pass + 1))

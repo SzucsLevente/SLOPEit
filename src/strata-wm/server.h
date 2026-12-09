@@ -73,6 +73,8 @@ struct output {
 	struct wlr_scene_rect *dim;       /* under the lens */
 	int level;                        /* index into server.levels shown here */
 	uint64_t last_frame_ms;
+	uint64_t last_commit_us;          /* pacing: when the previous frame was committed */
+	struct wl_event_source *pace_timer;
 
 	struct wl_listener frame;
 	struct wl_listener request_state;

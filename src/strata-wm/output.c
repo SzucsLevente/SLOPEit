@@ -65,6 +65,33 @@ int output_auto_scale_x100(struct server *s, struct wlr_output *w)
 	return scale;
 }
 
+/* Frame pacing. A display without vblank events (simpledrm and efifb on
+ * machines whose GPU has no working driver, virtual GPUs) completes a page
+ * flip at once, so an animation would render as fast as the CPU allows:
+ * 1800 frames per second measured in QEMU, every core busy. The next
+ * animation frame is therefore never asked for sooner than one refresh
+ * period after the last one; with real vblank the flip itself already
+ * waits that long and the timer never fires. */
+static int pace_timer_fired(void *data)
+{
+	struct output *o = data;
+	wlr_output_schedule_frame(o->wlr);
+	return 0;
+}
+
+static void schedule_paced(struct output *o, uint64_t now)
+{
+	uint64_t period = o->wlr->refresh > 0 ? 1000000000ull / (uint64_t)o->wlr->refresh : 16667;
+	uint64_t due = o->last_commit_us + period;
+	if (due <= now + 1000) {
+		wlr_output_schedule_frame(o->wlr);
+		return;
+	}
+	if (!o->pace_timer)
+		o->pace_timer = wl_event_loop_add_timer(o->server->loop, pace_timer_fired, o);
+	wl_event_source_timer_update(o->pace_timer, (int)((due - now + 999) / 1000));
+}
+
 static void output_frame(struct wl_listener *l, void *data)
 {
 	(void)data;
@@ -78,12 +105,14 @@ static void output_frame(struct wl_listener *l, void *data)
 
 	uint64_t t0 = now_us();
 	wlr_scene_output_commit(o->scene_output, NULL);
-	stats_frame(now_us() - t0, animating);
+	uint64_t t1 = now_us();
+	stats_frame(t1 - t0, animating);
+	o->last_commit_us = t0;
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(o->scene_output, &now);
 	if (animating)
-		wlr_output_schedule_frame(o->wlr);
+		schedule_paced(o, t1);
 }
 
 static void output_request_state(struct wl_listener *l, void *data)
@@ -98,6 +127,8 @@ static void output_destroy(struct wl_listener *l, void *data)
 	(void)data;
 	struct output *o = wl_container_of(l, o, destroy);
 	struct server *s = o->server;
+	if (o->pace_timer)
+		wl_event_source_remove(o->pace_timer);
 	wl_list_remove(&o->frame.link);
 	wl_list_remove(&o->request_state.link);
 	wl_list_remove(&o->destroy.link);
