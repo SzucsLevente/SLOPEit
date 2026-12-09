@@ -505,8 +505,10 @@ int main(int argc, char **argv)
 	} else {
 		export_to_user_manager(&s);
 	}
-	if (!no_shell && !s.greeter)
+	if (!no_shell && !s.greeter) {
+		s.shell_managed = true;
 		server_spawn(&s, strata_config_get(&s.config, "session", "shell", NULL));
+	}
 	/* Session helpers (the polkit agent), ";"-separated, before the user's autostart. */
 	const char *agents = s.greeter ? NULL : strata_config_get(&s.config, "session", "agents", NULL);
 	if (agents) {
@@ -526,6 +528,7 @@ int main(int argc, char **argv)
 		server_spawn(&s, startup[i]);
 
 	wl_display_run(s.display);
+	s.shutting_down = true; /* clients going away now must not restart the shell */
 
 	for (int i = 0; sig[i]; i++)
 		wl_event_source_remove(sig[i]);

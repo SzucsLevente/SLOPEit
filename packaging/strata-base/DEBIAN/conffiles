@@ -3,3 +3,4 @@
 /etc/initramfs-tools/conf.d/90-strata
 /etc/tlp.d/90-strata.conf
 /etc/firefox/policies/policies.json
+/etc/xdg/mimeapps.list

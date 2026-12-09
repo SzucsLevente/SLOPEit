@@ -47,6 +47,9 @@ APPS = [
     ("ristretto", "ristretto /mnt/usb/photo.jpg", 60),
     ("xarchiver", "xarchiver /mnt/usb/archive.zip", 60),
     ("mpv", "mpv --loop=inf /mnt/usb/clip.mkv", 60),
+    # Without a GPU render node mpv's default output runs OpenGL on llvmpipe;
+    # wlshm scales on the CPU into a shared-memory buffer instead.
+    ("mpv-wlshm", "mpv --vo=wlshm --loop=inf /mnt/usb/clip.mkv", 60),
     ("evince", "evince /mnt/usb/document.pdf", 90),
     ("qpdfview", "qpdfview /mnt/usb/document.pdf", 90),
     ("falkon", "falkon file:///mnt/usb/article.html file:///mnt/usb/table.html file:///mnt/usb/article2.html", 240),
@@ -222,6 +225,13 @@ def main():
             g.run("XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 strata-ctl system; sleep 6", 60)
             screenshot(tmp, os.path.join(shots, "02-system-drive-row.png"))
             g.run("XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 strata-ctl system; sleep 2", 60)
+            # The first-run card is up (nobody pressed a key). Mark it seen and
+            # kill the shell: the compositor must start it again by itself.
+            g.run("mkdir -p ~/.local/state/strata && echo seen > ~/.local/state/strata/first-run; "
+                  "pkill -x strata-shell; sleep 12", 120)
+            r = g.run("pgrep -x strata-shell >/dev/null && echo shell back || echo shell missing", 60)
+            report["shell_restarted"] = "shell back" in r
+            print(f"  shell killed: {r.strip()}")
             dev = g.run("lsblk -dnro NAME,TRAN | awk '$2==\"usb\" {print $1}' | tail -n 1", 60).strip()
             res["usb_device"] = dev
             g.run(f"sudo mkdir -p /mnt/usb && sudo mount -o ro /dev/{dev} /mnt/usb && ls /mnt/usb", 120)

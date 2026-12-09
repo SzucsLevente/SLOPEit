@@ -118,11 +118,59 @@ static const struct strata_shell_manager_v1_interface impl = {
 	.run_action = handle_run_action,
 };
 
+/* The shell is the only way to launch programs and reach the system, so if it
+ * exits (a crash, an OOM kill) the compositor starts it again: after 1 s, at
+ * most 3 times a minute so a shell that cannot start does not loop. */
+static void shell_lost(struct server *s);
+
+static int restart_shell(void *data)
+{
+	struct server *s = data;
+	if (s->shell_restart_pending) {
+		/* 10 s after a restart: a shell that died before it connected
+		 * never sends a disconnect, so count it here. */
+		s->shell_restart_pending = false;
+		if (!ipc_has_shell(s))
+			shell_lost(s);
+		return 0;
+	}
+	if (!ipc_has_shell(s)) {
+		LOG(INFO, "starting the shell again");
+		server_spawn(s, strata_config_get(&s->config, "session", "shell", NULL));
+		s->shell_restart_pending = true;
+		wl_event_source_timer_update(s->shell_restart_timer, 10000);
+	}
+	return 0;
+}
+
+static void shell_lost(struct server *s)
+{
+	if (!s->shell_managed || s->greeter || s->shutting_down)
+		return;
+	uint64_t t = now_ms();
+	if (t - s->shell_restart_window > 60000) {
+		s->shell_restart_window = t;
+		s->shell_restarts = 0;
+	}
+	if (++s->shell_restarts > 3) {
+		LOG(ERROR, "the shell exited %d times within a minute; not starting it again", s->shell_restarts - 1);
+		return;
+	}
+	if (!s->shell_restart_timer)
+		s->shell_restart_timer = wl_event_loop_add_timer(s->loop, restart_shell, s);
+	s->shell_restart_pending = false;
+	wl_event_source_timer_update(s->shell_restart_timer, 1000);
+}
+
 static void resource_destroy(struct wl_resource *res)
 {
 	struct shell_client *sc = wl_resource_get_user_data(res);
+	struct server *s = sc->server;
+	bool was_shell = sc->is_shell;
 	wl_list_remove(&sc->link);
 	free(sc);
+	if (was_shell)
+		shell_lost(s);
 }
 
 static void bind_shell(struct wl_client *client, void *data, uint32_t version, uint32_t id)

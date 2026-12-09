@@ -70,8 +70,10 @@ in_root systemctl enable dbus-broker.service strata-hwtune.service \
 	strata-boot-complete.service strata-prefetch.service earlyoom.service \
 	connman.service tlp.service >/dev/null 2>&1
 in_root systemctl --global enable dbus-broker.service >/dev/null 2>&1
+# udisks2 stays D-Bus-activated: the shell calls it when a drive is first
+# opened, so a session without USB sticks saves its ~14 MB (docs/APPS.md §4).
 for unit in apt-daily.timer apt-daily-upgrade.timer e2scrub_all.timer fstrim.timer \
-	    man-db.timer systemd-timesyncd.service connman-wait-online.service; do
+	    man-db.timer systemd-timesyncd.service connman-wait-online.service udisks2.service; do
 	in_root systemctl disable "$unit" >/dev/null 2>&1 || true
 done
 # Boot to the greetd login screen ("strata.text" on the kernel command line

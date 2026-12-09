@@ -269,6 +269,12 @@ struct server {
 	int idle_inhibitors;
 	char socket[64];
 	int cursor_size;
+	bool shell_managed;            /* started the shell from strata.conf: restart it if it exits */
+	bool shutting_down;
+	int shell_restarts;
+	bool shell_restart_pending;     /* a restarted shell has 10 s to connect */
+	uint64_t shell_restart_window;
+	struct wl_event_source *shell_restart_timer;
 	bool battery_low;              /* the shell reports: discharging at 20 % or less */
 	/* Accessibility (input.c): [accessibility] sticky-keys, slow-keys. */
 	struct {

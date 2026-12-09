@@ -15,3 +15,5 @@ keep-open=yes
 save-position-on-quit=no
 # Visual mode LITE or STILL picks the built-in "fast" profile.
 {{ mpv.profile }}
+# No GPU (no /dev/dri/renderD*): draw into shared memory, not OpenGL on the CPU.
+{{ mpv.vo }}

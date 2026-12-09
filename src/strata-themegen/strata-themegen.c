@@ -13,7 +13,7 @@
  * Templates use {{ path | filter args | ... }}:
  *   color.ROLE  accent.NAME  accent  theme.id|name|variant|dark
  *   font.sans|mono|size|label-size|title-size|lens-size|clock-size
- *   shape.KEY  motion.KEY  motion.toolkit  path.config|state|home  marker
+ *   shape.KEY  motion.KEY  motion.toolkit  mpv.profile  mpv.vo  path.config|state|home  marker
  * Filters: hex hexa nohash rgb argb "alpha A" "mix COLOR T" int pt "scale F" bool10
  *
  * Files are written only when their content changes (no needless disk writes),
@@ -23,6 +23,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <glob.h>
 #include <getopt.h>
 #include <limits.h>
 #include <math.h>
@@ -153,6 +154,18 @@ static bool lookup(const struct strata_theme *t, const char *path, struct val *v
 		/* mpv's built-in "fast" profile: no expensive scaling or
 		 * dithering, for weak CPUs and GPUs. */
 		snprintf(v->str, sizeof v->str, "%s", lowend ? "profile=fast" : "# FULL visual mode: mpv's defaults");
+		return true;
+	}
+	if (!strcmp(path, "mpv.vo")) {
+		/* Without a GPU render node, mpv's default output runs OpenGL on
+		 * llvmpipe: measured at 190 MiB and both cores busy for a 480p
+		 * clip (docs/APPS.md §2). wlshm scales on the CPU into a shared-
+		 * memory buffer instead. */
+		glob_t g;
+		bool gpu = glob("/dev/dri/renderD*", 0, NULL, &g) == 0;
+		if (gpu)
+			globfree(&g);
+		snprintf(v->str, sizeof v->str, "%s", gpu ? "# a GPU render node exists: mpv's default output" : "vo=wlshm");
 		return true;
 	}
 	if (!strcmp(path, "motion.toolkit")) {

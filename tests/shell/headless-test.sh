@@ -240,6 +240,29 @@ kill $WM 2>/dev/null
 wait $WM 2>/dev/null
 }
 
+# --- the compositor restarts a shell that exits ------------------------------------
+restart() {
+	unset WAYLAND_DISPLAY
+	rm -f "$XDG_RUNTIME_DIR"/wayland-*
+	start_wm "$OUT/strata-wm-restart.log"      # starts [session] shell itself
+	check "compositor started its shell" wait_for 5 pgrep -x strata-shell
+	sleep 1
+	old=$(pgrep -x strata-shell)
+	pkill -x strata-shell
+	check "a killed shell is started again" wait_for 5 sh -c \
+		"p=\$(pgrep -x strata-shell) && [ \"\$p\" != '$old' ]"
+	for _ in 1 2 3; do
+		sleep 1   # let it connect first
+		old=$(pgrep -x strata-shell)
+		pkill -x strata-shell
+		wait_for 5 sh -c "p=\$(pgrep -x strata-shell) && [ \"\$p\" != '$old' ]"
+	done
+	check "after 3 restarts in a minute it stops trying" wait_for 3 \
+		grep -q "not starting it again" "$OUT/strata-wm-restart.log"
+	kill $WM 2>/dev/null
+	wait $WM 2>/dev/null
+}
+
 # --- greeter ------------------------------------------------------------------------
 greeter() {
 	# Two people on this machine, in this mount namespace only.
@@ -276,9 +299,9 @@ greeter() {
 	umount /etc/passwd
 }
 
-export -f session greeter check wait_for start_wm shot key windows cpu_ticks
+export -f session restart greeter check wait_for start_wm shot key windows cpu_ticks
 export OUT SRC fail
-dbus-run-session -- bash -c 'session; greeter; exit $fail' 2>&1 | grep -v -e 'SOURCE_DATE_EPOCH' -e 'Failed to set fd limit'
+dbus-run-session -- bash -c 'session; restart; greeter; exit $fail' 2>&1 | grep -v -e 'SOURCE_DATE_EPOCH' -e 'Failed to set fd limit'
 fail=${PIPESTATUS[0]}
 umount /etc/pam.d
 
