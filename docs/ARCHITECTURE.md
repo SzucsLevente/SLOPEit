@@ -513,7 +513,7 @@ build/builder/                                  Phase 3: Debian 13 build chroot
 src/strata-shell/, src/strata-lock/, src/strata-greet/        Phase 4
 src/strata-settings/, src/strata-install/                     Phase 5
 build/packages/apps.list, src/strata-shell/strata-iconcache.c   Phase 6
-tests/ (qemu-run.sh, bench.sh, reproducibility check)         Phase 7
+tests/run-all.sh, tests/reproducible.sh, src/strata-bench/   Phase 7 (tests/compositor, shell, settings, qemu from Phases 3-6)
 packaging/debian/<component>/                   with each component
 ```
 
