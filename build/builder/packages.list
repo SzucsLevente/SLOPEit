@@ -1,0 +1,51 @@
+# Packages in the Debian 13 build chroot (build/builder/builder.sh).
+# --- build tools
+meson
+ninja-build
+pkgconf
+dpkg-dev
+# --- compositor and shell libraries
+libwlroots-0.18-dev
+libwayland-dev
+libwayland-bin              # wayland-scanner
+wayland-protocols
+libxkbcommon-dev
+libpixman-1-dev
+libinput-dev
+libdrm-dev
+libudev-dev
+libfcft-dev
+libfontconfig-dev
+libxcb1-dev
+libxcb-icccm4-dev
+libglib2.0-dev
+libpam0g-dev
+# --- headless tests of the compositor (tests/compositor/)
+foot
+grim
+xwayland
+x11-apps
+wayland-utils
+wlr-randr
+swaylock
+wtype                       # types into the focused surface (virtual keyboard)
+libnotify-bin               # notify-send
+dbus-daemon
+dbus-bin                    # dbus-run-session
+slurp
+fonts-jetbrains-mono
+fonts-dejavu-core
+wl-clipboard                # wl-copy/wl-paste for the shell
+procps                      # pgrep in tests
+gdb                         # backtraces in tests
+mount                       # bind mounts in tests
+libgtk-3-dev                # strata-settings, strata-install
+libpolkit-agent-1-dev       # strata-polkit-agent
+polkitd                     # tests of the agent and pkexec
+pkexec
+cryptsetup-bin              # installer backend tests
+fdisk
+squashfs-tools
+xkb-data
+libjson-glib-dev            # strata-settings (wlr-randr --json)
+passwd                      # useradd for strata-admin tests

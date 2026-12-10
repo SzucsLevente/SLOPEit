@@ -1,0 +1,19 @@
+# {{ marker }}
+# mpv for STRATA ({{ theme.name }}). Delete the marker line above to keep
+# your own version of this file.
+# On-screen text in the theme's colours and font.
+osd-font="{{ font.sans }}"
+osd-color="{{ color.text | hex }}"
+osd-border-color="{{ color.void | hex }}"
+osd-border-size=1.5
+osd-font-size=28
+sub-font="{{ font.sans }}"
+# Hardware video decoding where the driver offers it, safely.
+hwdec=auto-safe
+# Keep the window when a file ends (the OSC shows replay), remember positions.
+keep-open=yes
+save-position-on-quit=no
+# Visual mode LITE or STILL picks the built-in "fast" profile.
+{{ mpv.profile }}
+# No GPU (no /dev/dri/renderD*): draw into shared memory, not OpenGL on the CPU.
+{{ mpv.vo }}

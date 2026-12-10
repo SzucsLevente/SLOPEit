@@ -1,0 +1,15 @@
+# Software offered in Settings > Software (/usr/share/strata/software.list).
+# strata-admin installs and removes only the packages listed here.
+# packages (space separated) | name | description | group
+pipewire-audio wireplumber|Sound|Plays and records sound (PipeWire); about 15 MB of memory while running|system
+bluez|Bluetooth|Headsets, mice, keyboards and phones; about 4 MB of memory|system
+cups cups-filters ipp-usb|Printing|Printers on the network and on USB that print without drivers (most since 2015)|system
+printer-driver-gutenprint|Older printers (Gutenprint)|Drivers for many older Canon, Epson and other printers|system
+hplip|HP printers (HPLIP)|Drivers for HP printers and scanners|system
+orca|Screen reader|Orca reads programs aloud; about 60 MB on disk with its voices|system
+flatpak xdg-desktop-portal-gtk|Flatpak|Programs from Flathub in their own sandbox; each runtime takes hundreds of MB of disk|system
+fonts-noto-cjk|Chinese, Japanese and Korean text|Fonts for CJK writing; about 100 MB on disk|system
+fonts-noto-color-emoji|Colour emoji|Emoji in colour instead of outlines; about 10 MB on disk|system
+firefox-esr|Firefox ESR|Web browser with long-term support; about 280 MB of memory with a few tabs|apps
+libreoffice-writer libreoffice-calc libreoffice-gtk3|LibreOffice Writer and Calc|Documents and spreadsheets|apps
+gimp|GIMP|Photo editing and painting|apps

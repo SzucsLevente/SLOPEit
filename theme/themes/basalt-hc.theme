@@ -1,0 +1,62 @@
+# STRATA theme tokens: Basalt High Contrast. Pure black and white, 2 px lines.
+[theme]
+name = Basalt High Contrast
+variant = dark
+default-accent = ember
+
+[color]
+void = #000000
+base = #000000
+raise = #000000
+ridge = #1A1A1A
+line = #FFFFFF
+text = #FFFFFF
+muted = #E0E0E0
+faint = #9A9A9A
+ok = #66FF99
+warn = #FFD400
+crit = #FF6666
+
+[accent]
+signal = #00FFF0
+ember = #FFD400
+ion = #C9BEFF
+moss = #B6FF6A
+flare = #FF9E8F
+
+[font]
+sans = Lexend
+mono = JetBrains Mono
+# sizes in px at scale 1.0 (96 dpi)
+size = 13
+label-size = 11
+title-size = 12
+lens-size = 18
+clock-size = 64
+
+[shape]
+grid = 4
+line = 2
+focus-line = 3
+chamfer = 8
+shelf = 4
+spine = 36
+spine-compact = 30
+ridge = 24
+ridge-compact = 20
+row = 24
+panel-padding = 12
+
+[motion]
+# milliseconds; the visual tier scales or removes them (DESIGN.md §6-7)
+lens-open = 120
+lens-close = 90
+panel-in = 150
+panel-out = 120
+toast-in = 150
+toast-out = 120
+level = 180
+window-open = 120
+window-close = 90
+layout = 150
+dim-alpha = 0.55

@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Start a STRATA desktop session (from a display manager or a text login).
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+	echo "strata-session: already inside a Wayland session" >&2
+	exit 1
+fi
+export XDG_CURRENT_DESKTOP=STRATA XDG_SESSION_DESKTOP=strata XDG_SESSION_TYPE=wayland
+
+# Documents, Pictures, Music ... in the home folder (no-op once they exist).
+command -v xdg-user-dirs-update >/dev/null 2>&1 && xdg-user-dirs-update
+
+# Theme GTK, Qt and foot before the first program starts. Fast, and it only
+# writes files whose content changed.
+command -v strata-themegen >/dev/null 2>&1 && strata-themegen --quiet apply
+
+# The compositor's log goes to the journal (kept in RAM, ARCHITECTURE.md §3.3).
+if command -v systemd-cat >/dev/null 2>&1; then
+	exec systemd-cat --identifier=strata-wm strata-wm "$@"
+fi
+exec strata-wm "$@"

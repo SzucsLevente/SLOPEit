@@ -1,0 +1,56 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.TH STRATA-PREFETCH 8 "2026" "STRATA 0.2" "System Administration"
+.SH NAME
+strata-prefetch \- boot read-ahead for spinning hard disks
+.SH SYNOPSIS
+.B /usr/lib/strata/strata-prefetch
+[\fIoptions\fR] \fBauto\fR|\fBlearn\fR|\fBreplay\fR|\fBprint\fR
+.SH DESCRIPTION
+On a hard disk most boot time is spent seeking between thousands of small files.
+.B strata-prefetch
+records which files a boot opens and, on later boots, reads them back in the
+order in which they are stored on the disk, turning random seeks into one
+sequential sweep.
+.TP
+.B learn
+Watches every file opened on the root filesystem with fanotify until
+.I /run/strata/boot-complete
+exists or the timeout expires, then writes the list sorted by physical
+position (FIEMAP).
+.TP
+.B replay
+Issues readahead(2) for every listed file in list order. Total read-ahead is
+limited to half of the available memory. Does nothing when the root disk is
+not rotational or root is not a block device.
+.TP
+.B auto
+Runs \fBlearn\fR when the list is missing or the relearn stamp exists,
+otherwise \fBreplay\fR. This is what strata-prefetch.service runs.
+.TP
+.B print
+Prints the stored list.
+.SH OPTIONS
+.TP
+.BR \-l ", " \-\-list " \fIFILE"
+List file (default /var/lib/strata-prefetch/boot.list).
+.TP
+.BR \-s ", " \-\-stamp " \fIFILE"
+Relearn stamp (default /var/lib/strata-prefetch/relearn). An apt hook creates
+it after every package operation.
+.TP
+.BR \-r ", " \-\-ready " \fIFILE"
+Learning stops when this file exists (default /run/strata/boot-complete).
+.TP
+.BR \-t ", " \-\-timeout " \fISEC"
+Maximum learning time in seconds (default 120).
+.TP
+.BR \-f ", " \-\-force
+Run even when root is on an SSD or is not a block device.
+.TP
+.BR \-v ", " \-\-verbose
+Explain decisions.
+.SH KERNEL COMMAND LINE
+.B strata.noprefetch
+disables the service for one boot.
+.SH FILES
+/var/lib/strata-prefetch/boot.list, /var/lib/strata-prefetch/relearn

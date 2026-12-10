@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+# Divert Debian's os-release so this package can ship STRATA's. dpkg diversions
+# keep base-files upgrades working: they write to the diverted name instead.
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+	dpkg-divert --package strata-base --add --rename \
+		--divert /usr/lib/os-release.debian /usr/lib/os-release >/dev/null
+fi
+exit 0

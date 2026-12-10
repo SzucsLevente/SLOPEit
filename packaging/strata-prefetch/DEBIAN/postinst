@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+if [ "$1" = configure ]; then
+	install -d -m 0700 /var/lib/strata-prefetch
+	# A new or upgraded package set means a different boot file set.
+	touch /var/lib/strata-prefetch/relearn
+	deb-systemd-helper unmask strata-prefetch.service >/dev/null || true
+	if [ -z "$2" ] || deb-systemd-helper --quiet was-enabled strata-prefetch.service; then
+		deb-systemd-helper enable strata-prefetch.service >/dev/null || true
+	else
+		deb-systemd-helper update-state strata-prefetch.service >/dev/null || true
+	fi
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
+fi
+exit 0

@@ -1,0 +1,63 @@
+# STRATA theme tokens: Chalk (light). Accents are darker than Basalt's so text
+# in the accent colour keeps >= 4.5:1 contrast on white.
+[theme]
+name = Chalk
+variant = light
+default-accent = signal
+
+[color]
+void = #E3E8ED
+base = #F4F6F8
+raise = #FFFFFF
+ridge = #E9EDF1
+line = #C5CED7
+text = #11161C
+muted = #4F5B67
+faint = #8C97A2
+ok = #1E7D46
+warn = #8A5A00
+crit = #C62828
+
+[accent]
+signal = #097A72
+ember = #9A5B00
+ion = #5B47D6
+moss = #3E7A12
+flare = #C23A22
+
+[font]
+sans = Lexend
+mono = JetBrains Mono
+# sizes in px at scale 1.0 (96 dpi)
+size = 13
+label-size = 11
+title-size = 12
+lens-size = 18
+clock-size = 64
+
+[shape]
+grid = 4
+line = 1
+focus-line = 2
+chamfer = 8
+shelf = 4
+spine = 36
+spine-compact = 30
+ridge = 24
+ridge-compact = 20
+row = 24
+panel-padding = 12
+
+[motion]
+# milliseconds; the visual tier scales or removes them (DESIGN.md §6-7)
+lens-open = 120
+lens-close = 90
+panel-in = 150
+panel-out = 120
+toast-in = 150
+toast-out = 120
+level = 180
+window-open = 120
+window-close = 90
+layout = 150
+dim-alpha = 0.55

@@ -1,0 +1,23 @@
+# STRATA desktop (Phases 3-4): compositor, shell, login, theme engine, fonts and the programs
+# the compositor needs at run time. Recommends are not installed by the build,
+# so runtime helpers are listed here explicitly.
+strata-wm
+strata-theme
+strata-fonts
+strata-shell                # Spine, lens, strata, notifications, lock screen
+strata-greet                # login screen (greetd)
+strata-settings             # Settings app, strata-admin helper
+strata-install              # the installer (removed from installed systems)
+greetd
+wl-clipboard                # copy from the lens, clipboard history
+xdg-utils                   # xdg-open for files and links from the lens
+plocate                     # file search in the lens (/ prefix)
+slurp                       # area screenshots (Print)
+wlr-randr                   # display modes from the lens (Super+P)
+libgl1-mesa-dri             # GLES2 renderer on capable GPUs (pixman otherwise)
+libegl-mesa0
+xwayland                    # X11 programs, started on first use
+foot                        # default terminal (Super+Enter)
+grim                        # screenshots (Print)
+dmz-cursor-theme            # small cursor theme (3.5 MB)
+fontconfig

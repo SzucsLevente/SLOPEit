@@ -1,0 +1,4 @@
+# PAM configuration for strata-lock, the STRATA lock screen.
+# Checks the user's own password the same way a login does.
+@include common-auth
+@include common-account

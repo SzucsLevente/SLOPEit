@@ -1,0 +1,234 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# strata-admin: the system changes Settings makes, run as root through
+#   pkexec /usr/libexec/strata/strata-admin VERB [ARGS]
+# polkit asks for an administrator password once (auth_admin_keep, about
+# five minutes). Every verb is a fixed operation with checked arguments: a
+# granted request can only do what Settings offers, never run a command
+# chosen by the caller. Passwords arrive on standard input, never in argv
+# (argv is visible to every user in ps).
+set -eu
+umask 022
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+die() { echo "strata-admin: $*" >&2; exit 2; }
+[ "$(id -u)" -eq 0 ] || die "must run as root (through pkexec)"
+
+SOFTWARE_LIST=${STRATA_SOFTWARE_LIST:-/usr/share/strata/software.list}
+GREETD_CONF=/etc/greetd/strata.toml
+
+valid_login() { # LOGIN: a Debian user name (adduser's default NAME_REGEX)
+	printf '%s' "$1" | grep -Eq '^[a-z][-a-z0-9_]{0,31}$'
+}
+human_user() { # LOGIN: an existing person (UID 1000-59999), not a system account
+	uid=$(id -u "$1" 2>/dev/null) || return 1
+	[ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ]
+}
+read_password() { # reads one line from stdin into $pw; refuses empty ones
+	IFS= read -r pw || true
+	[ -n "$pw" ] || die "empty password"
+}
+allowed_package() { # PKG: listed in software.list (the only packages Settings installs)
+	printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9+.-]+$' || return 1
+	grep -v '^#' "$SOFTWARE_LIST" 2>/dev/null | cut -d'|' -f1 | tr ' ' '\n' | grep -qx "$1"
+}
+desktop_app() { # PKG: Debian's AppStream catalogue (DEP-11) lists it as a desktop application
+	for f in /var/lib/apt/lists/*_dep11_Components-*.yml*; do
+		[ -e "$f" ] || continue
+		/usr/lib/apt/apt-helper cat-file "$f"
+	done | awk -v want="$1" '
+		function check() { if (type == "desktop-application" && pkg == want) found = 1; type = ""; pkg = "" }
+		/^---/ { check(); next }
+		/^Type: / { type = $2 }
+		/^Package: / { pkg = $2 }
+		END { check(); exit !found }'
+}
+apt_noninteractive() {
+	DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confdef \
+		-o Dpkg::Options::=--force-confold -o APT::Status-Fd=1 "$@"
+}
+set_toml_initial() { # LOGIN|off: the greetd autologin section
+	tmp=$(mktemp "$GREETD_CONF.XXXXXX")
+	# Drop an existing [initial_session] section (up to the next section).
+	awk '/^\[initial_session\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip' "$GREETD_CONF" |
+		sed -e '/^# Live system only/d' -e '/^# Log in .* without a password/d' > "$tmp"
+	if [ "$1" != off ]; then
+		printf '\n# Log in %s without a password (Settings > Users).\n[initial_session]\ncommand = "strata-session"\nuser = "%s"\n' \
+			"$1" "$1" >> "$tmp"
+	fi
+	# Collapse runs of blank lines left behind.
+	cat -s "$tmp" > "$GREETD_CONF.new" && rm -f "$tmp"
+	chmod 0644 "$GREETD_CONF.new" && mv "$GREETD_CONF.new" "$GREETD_CONF"
+}
+
+verb=${1:-}
+[ $# -gt 0 ] && shift
+case "$verb" in
+# --- performance -------------------------------------------------------------
+prefetch)
+	case "${1:-}" in
+		on) systemctl enable strata-prefetch.service ;;
+		off) systemctl disable strata-prefetch.service ;;
+		*) die "prefetch on|off" ;;
+	esac ;;
+file-index)
+	# plocate's daily index for file search in the lens (SHELL.md T7).
+	case "${1:-}" in
+		on) systemctl enable --now plocate-updatedb.timer ;;
+		off) systemctl disable --now plocate-updatedb.timer ;;
+		*) die "file-index on|off" ;;
+	esac ;;
+journal)
+	d=/etc/systemd/journald.conf.d
+	case "${1:-}" in
+		disk) mkdir -p "$d"
+		      printf '# Settings > Performance: keep logs on disk.\n[Journal]\nStorage=persistent\n' > "$d/95-strata-storage.conf"
+		      mkdir -p /var/log/journal ;;
+		ram) rm -f "$d/95-strata-storage.conf" ;;
+		*) die "journal disk|ram" ;;
+	esac
+	systemctl restart systemd-journald.service ;;
+mitigations)
+	f=/etc/default/grub.d/91-strata-mitigations.cfg
+	case "${1:-}" in
+		off) printf '# Settings > Performance: CPU vulnerability mitigations off (faster, unsafe).\nGRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT mitigations=off"\n' > "$f" ;;
+		on) rm -f "$f" ;;
+		*) die "mitigations on|off" ;;
+	esac
+	update-grub 2>&1 | tail -n 3 ;;
+
+# --- power ---------------------------------------------------------------------
+power)
+	# power LID-ACTION POWER-KEY-ACTION
+	for a in "${1:-}" "${2:-}"; do
+		case "$a" in suspend|lock|ignore|poweroff|hibernate) ;; *) die "power LID POWERKEY (suspend|lock|ignore|poweroff|hibernate)" ;; esac
+	done
+	mkdir -p /etc/systemd/logind.conf.d
+	printf '# Settings > Power.\n[Login]\nHandleLidSwitch=%s\nHandleLidSwitchExternalPower=%s\nHandlePowerKey=%s\n' \
+		"$1" "$1" "$2" > /etc/systemd/logind.conf.d/90-strata.conf
+	# logind re-reads its configuration on SIGHUP (no session is lost).
+	systemctl kill -s HUP systemd-logind.service ;;
+
+# --- users -----------------------------------------------------------------------
+user-add)
+	# user-add LOGIN FULLNAME admin|standard   (password on stdin)
+	login=${1:-}; full=${2:-}; kind=${3:-}
+	valid_login "$login" || die "invalid user name: $login"
+	id "$login" >/dev/null 2>&1 && die "user $login already exists"
+	case "$full" in *:*|*,*) die "the full name may not contain ':' or ','" ;; esac
+	case "$kind" in admin|standard) ;; *) die "user-add LOGIN FULLNAME admin|standard" ;; esac
+	read_password
+	useradd --create-home --shell /bin/bash --comment "$full" "$login"
+	# Desktop groups (devices and network control), the same as the installer's.
+	for g in audio video plugdev netdev bluetooth lpadmin scanner users; do
+		getent group "$g" >/dev/null && usermod -aG "$g" "$login"
+	done
+	[ "$kind" = admin ] && usermod -aG sudo "$login"
+	printf '%s:%s\n' "$login" "$pw" | chpasswd
+	echo "added $login" ;;
+user-del)
+	login=${1:-}
+	human_user "$login" || die "not a person's account: $login"
+	[ "$login" != "${PKEXEC_UID:+$(id -nu "$PKEXEC_UID")}" ] || die "you cannot remove your own account"
+	case "${2:-keep-home}" in
+		keep-home) userdel "$login" ;;
+		remove-home) userdel --remove "$login" ;;
+		*) die "user-del LOGIN keep-home|remove-home" ;;
+	esac
+	grep -q "^user = \"$login\"" "$GREETD_CONF" 2>/dev/null && set_toml_initial off
+	echo "removed $login" ;;
+user-admin)
+	login=${1:-}
+	human_user "$login" || die "not a person's account: $login"
+	case "${2:-}" in
+		on) usermod -aG sudo "$login" ;;
+		off) [ "$login" != "${PKEXEC_UID:+$(id -nu "$PKEXEC_UID")}" ] || die "keep administrator rights on your own account"
+		     gpasswd -d "$login" sudo >/dev/null ;;
+		*) die "user-admin LOGIN on|off" ;;
+	esac ;;
+user-password)
+	login=${1:-}
+	human_user "$login" || die "not a person's account: $login"
+	read_password
+	printf '%s:%s\n' "$login" "$pw" | chpasswd ;;
+autologin)
+	target=${1:-}
+	[ -f "$GREETD_CONF" ] || die "greetd is not configured ($GREETD_CONF)"
+	if [ "$target" != off ]; then human_user "$target" || die "not a person's account: $target"; fi
+	set_toml_initial "$target" ;;
+
+hostname)
+	# hostname NAME: the computer's name on the network (RFC 1123 label)
+	name=${1:-}
+	printf '%s' "$name" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$' ||
+		die "a computer name uses letters, digits and '-' (not at the start or end), at most 63"
+	old=$(cat /etc/hostname 2>/dev/null || hostname)
+	printf '%s\n' "$name" > /etc/hostname
+	# Keep the name resolvable for sudo and others (Debian's 127.0.1.1 line).
+	if grep -q '^127\.0\.1\.1[[:space:]]' /etc/hosts; then
+		sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$name/" /etc/hosts
+	else
+		printf '127.0.1.1\t%s\n' "$name" >> /etc/hosts
+	fi
+	hostname "$name"
+	echo "renamed $old to $name" ;;
+
+# --- software --------------------------------------------------------------------
+apt-update)
+	apt_noninteractive update ;;
+apt-upgrade)
+	apt_noninteractive update && apt_noninteractive full-upgrade ;;
+apt-install|apt-remove)
+	[ $# -gt 0 ] || die "$verb PACKAGE..."
+	for p in "$@"; do allowed_package "$p" || die "not offered by Settings: $p"; done
+	if [ "$verb" = apt-install ]; then
+		apt_noninteractive update && apt_noninteractive install --no-install-recommends "$@"
+	else
+		apt_noninteractive remove "$@"
+	fi ;;
+app-install)
+	# Settings > Software search: any program Debian's catalogue calls a
+	# desktop application, one at a time. Libraries, services and tools
+	# without a desktop entry stay out of reach of this verb.
+	[ $# -eq 1 ] || die "app-install PACKAGE"
+	printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9+.-]+$' || die "bad package name: $1"
+	apt_noninteractive update
+	desktop_app "$1" || die "not a desktop application in Debian's catalogue: $1"
+	apt_noninteractive install --no-install-recommends "$1" ;;
+flathub)
+	case "${1:-}" in
+		on) command -v flatpak >/dev/null || die "flatpak is not installed"
+		    flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo ;;
+		off) flatpak remote-delete --system --force flathub 2>/dev/null || true ;;
+		*) die "flathub on|off" ;;
+	esac ;;
+security-updates)
+	f=/etc/apt/apt.conf.d/20auto-upgrades
+	case "${1:-}" in
+		on) dpkg -s unattended-upgrades >/dev/null 2>&1 || { apt_noninteractive update && apt_noninteractive install unattended-upgrades; }
+		    printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > "$f" ;;
+		off) printf 'APT::Periodic::Update-Package-Lists "0";\nAPT::Periodic::Unattended-Upgrade "0";\n' > "$f" ;;
+		*) die "security-updates on|off" ;;
+	esac ;;
+
+# --- printers (CUPS) ----------------------------------------------------------------
+printer-devices)
+	# Network (IPP Everywhere / AirPrint) and USB printers, one "URI|info" per line.
+	timeout 15 lpinfo --include-schemes dnssd,ipp,ipps,usb,socket -l -v 2>/dev/null |
+		awk '/^Device: uri = / { uri = $4 } /^ *info = / { sub(/^ *info = /, ""); print uri "|" $0 }' ;;
+printer-add)
+	name=${1:-}; uri=${2:-}
+	printf '%s' "$name" | grep -Eq '^[A-Za-z0-9_-]{1,64}$' || die "printer names use letters, digits, - and _"
+	case "$uri" in dnssd://*|ipp://*|ipps://*|usb://*|socket://*) ;; *) die "unsupported printer address" ;; esac
+	# Driverless: the printer describes itself (IPP Everywhere).
+	lpadmin -p "$name" -E -v "$uri" -m everywhere ;;
+printer-remove)
+	lpstat -p "${1:-}" >/dev/null 2>&1 || die "no printer ${1:-}"
+	lpadmin -x "$1" ;;
+printer-default)
+	lpstat -p "${1:-}" >/dev/null 2>&1 || die "no printer ${1:-}"
+	lpadmin -d "$1" ;;
+
+*)
+	die "unknown verb '$verb'" ;;
+esac

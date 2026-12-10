@@ -1,0 +1,72 @@
+# STRATA base system (Phase 2: boots to a TTY).
+# Syntax: one package per line; '#' starts a comment.
+# Optional qualifier: [amd64], [i386], [!i386] etc. limits a line to architectures.
+
+# --- init, devices, sessions -------------------------------------------------
+systemd-sysv
+udev
+kmod
+dbus-broker                 # replaces dbus-daemon: fewer wakeups, less RAM
+dbus-user-session
+libpam-systemd
+systemd-zram-generator      # compressed swap in RAM (config: strata-base)
+
+# --- kernel and boot ---------------------------------------------------------
+linux-image-amd64 [amd64]
+linux-image-strata-686-pae [i386]   # built by build/kernel-i686/build-kernel.sh
+initramfs-tools
+lz4                         # initramfs compression (fast to decompress)
+zstd
+grub2-common
+grub-pc-bin                 # BIOS GRUB modules, used for the ISO and by the installer
+grub-efi-amd64-bin [amd64]  # UEFI GRUB modules
+grub-efi-ia32-bin [amd64]   # 32-bit UEFI firmware with a 64-bit CPU (mixed mode)
+
+# --- console, locale, admin --------------------------------------------------
+locales
+console-setup
+keyboard-configuration
+kbd
+sudo
+procps                      # ps, free, top, sysctl
+nano
+less
+bash-completion
+ca-certificates
+
+# --- networking --------------------------------------------------------------
+connman                     # network manager, ~4 MB
+wpasupplicant               # widest compatibility with old Wi-Fi drivers
+wireless-regdb
+iproute2
+iputils-ping
+rfkill
+
+# --- hardware, power, memory -------------------------------------------------
+pciutils
+usbutils
+tlp                         # laptop power management (oneshot, no daemon)
+earlyoom                    # kill a runaway browser tab before the system thrashes
+
+# --- filesystems -------------------------------------------------------------
+e2fsprogs
+dosfstools
+exfatprogs
+ntfs-3g
+plocate                     # file-name database for the command lens
+
+# --- STRATA components (local repository, packaging/) ------------------------
+strata-base
+strata-prefetch
+
+# Phase 5: administration (polkit) and what the installer needs on the live
+# system; installed systems keep them (encrypted disks, dual boot).
+polkitd
+pkexec
+cryptsetup
+cryptsetup-initramfs
+fdisk
+efibootmgr
+os-prober
+squashfs-tools
+ucf                         # needed by the GRUB package the installer adds

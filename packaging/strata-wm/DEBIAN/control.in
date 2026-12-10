@@ -1,0 +1,13 @@
+Package: strata-wm
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: x11
+Priority: optional
+Depends: @SHLIBS@, strata-theme (= @VERSION@), strata-fonts (= @VERSION@), libgl1-mesa-dri, libegl-mesa0
+Recommends: foot, xwayland, grim, dmz-cursor-theme
+Description: STRATA Wayland compositor (Cross-Section desktop)
+ strata-wm is STRATA's wlroots-based compositor for old computers: levels
+ instead of workspaces, FILL/PAIR/float layouts, the ridge window
+ decoration, software rendering on weak GPUs and adaptive visual tiers.
+ Includes strata-ctl (command-line control) and the strata-session launcher.

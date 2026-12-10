@@ -1,0 +1,14 @@
+# {{ marker }}
+[Settings]
+gtk-theme-name=Adwaita
+gtk-icon-theme-name=Adwaita
+gtk-cursor-theme-name=DMZ-White
+gtk-application-prefer-dark-theme={{ theme.dark | bool10 }}
+gtk-font-name={{ font.sans }} {{ font.size | pt }}
+gtk-enable-animations={{ motion.toolkit }}
+gtk-decoration-layout=:
+gtk-xft-antialias=1
+gtk-xft-hinting=1
+gtk-xft-hintstyle=hintslight
+gtk-xft-rgba=none
+gtk-cursor-theme-size={{ cursor.size }}

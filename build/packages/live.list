@@ -1,0 +1,5 @@
+# Live-session support. The installer (Phase 5) removes these from the installed system.
+live-boot
+live-config
+live-config-systemd
+user-setup

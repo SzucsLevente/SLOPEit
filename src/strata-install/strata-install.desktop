@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install STRATA
+GenericName=Installer
+Comment=Put this system onto the computer's disk
+Exec=strata-install
+Icon=system-software-install
+Categories=System;
+Keywords=install;installer;disk;setup;

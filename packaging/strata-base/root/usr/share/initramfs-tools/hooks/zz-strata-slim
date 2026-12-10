@@ -1,0 +1,85 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# STRATA: slim the initramfs down to what is needed to find and mount the root
+# filesystem.
+#
+# Dropped: GPU, network, media, sound and a few other driver classes, and the
+# firmware only they need. GPU drivers load from the real root filesystem a
+# moment later (STRATA has no boot splash, so early KMS buys nothing), and
+# STRATA does not boot over the network. On the live image (MODULES=most) this
+# halves the initramfs, 113 MB -> 56 MB, which is read from disk and unpacked
+# into RAM on every boot. Some network PHY/NIC modules still come back as soft
+# dependencies resolved after the last hook; installed systems use MODULES=dep,
+# which includes only the machine's own drivers.
+#
+# How: initramfs-tools (>= 0.143) does not copy modules while hooks run. Hooks
+# append module names to the file "$__MODULES_TO_ADD" and dracut-install copies
+# them (with their firmware) after the last hook. So this hook must run after
+# every hook that queues modules (see PREREQ), then
+#   1. removes queued modules that live in the dropped driver classes, and
+#   2. deletes dropped modules and orphaned firmware already copied by
+#      MODULES=most. mkinitramfs runs depmod afterwards.
+#
+# To keep everything: touch /etc/initramfs-tools/strata-no-slim
+
+# Hooks are ordered by tsort over their PREREQ lists, not by name. Names of
+# hooks that are not installed are ignored by initramfs-tools.
+PREREQ="kms live udev thermal resume fuse ntfs_3g dmsetup fsck keymap kmod klibc-utils amd64_microcode intel_microcode zz-busybox cryptroot cryptroot-unlock lvm2 mdadm plymouth btrfs zfs"
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+[ -e /etc/initramfs-tools/strata-no-slim ] && exit 0
+[ -n "${DESTDIR:-}" ] && [ -n "${version:-}" ] || exit 0
+
+# The drivers/scsi entries are iSCSI/FCoE offload drivers for server network
+# cards, which 2008-era PCs do not have.
+DROP="drivers/gpu drivers/net drivers/infiniband drivers/media drivers/iio drivers/gnss drivers/soundwire drivers/w1 drivers/staging sound
+      drivers/scsi/cxgbi drivers/scsi/bnx2i drivers/scsi/bnx2fc drivers/scsi/qedi drivers/scsi/qedf drivers/scsi/fcoe drivers/scsi/csiostor drivers/scsi/be2iscsi"
+
+dropped() { # PATH -> true if the module path is in a dropped class
+	for d in $DROP; do
+		case "$1" in */kernel/"$d"/*) return 0 ;; esac
+	done
+	return 1
+}
+
+# 1. The queue of modules still to be copied.
+if [ -n "${__MODULES_TO_ADD:-}" ] && [ -f "$__MODULES_TO_ADD" ]; then
+	keep=$(mktemp)
+	while IFS= read -r m; do
+		[ -n "$m" ] || continue
+		f=$(modinfo -k "$version" -F filename "$m" 2>/dev/null | head -n 1)
+		dropped "$f" && continue
+		printf '%s\n' "$m"
+	done < "$__MODULES_TO_ADD" > "$keep"
+	cat "$keep" > "$__MODULES_TO_ADD"
+	rm -f "$keep"
+fi
+
+# 2. Modules already copied (MODULES=most copies its classes directly).
+moddir=""
+for base in "$DESTDIR/usr/lib/modules/$version/kernel" "$DESTDIR/lib/modules/$version/kernel"; do
+	[ -d "$base" ] || continue
+	for d in $DROP; do
+		rm -rf "${base:?}/$d"
+	done
+	moddir=$base
+done
+[ -n "$moddir" ] || exit 0
+
+# Firmware no remaining module declares. Firmware for modules still in the
+# queue is added again by dracut-install, so this never removes needed files.
+for fwdir in "$DESTDIR/usr/lib/firmware" "$DESTDIR/lib/firmware"; do
+	if [ ! -d "$fwdir" ] || [ -L "$fwdir" ]; then continue; fi
+	want=$(mktemp)
+	find "$moddir" -name '*.ko*' -exec modinfo -F firmware {} + 2>/dev/null | sort -u > "$want"
+	find "$fwdir" \( -type f -o -type l \) | while IFS= read -r f; do
+		rel=${f#"$fwdir"/}
+		rel=${rel%.zst}
+		rel=${rel%.xz}
+		grep -qxF "$rel" "$want" || rm -f "$f"
+	done
+	find "$fwdir" -mindepth 1 -type d -empty -delete
+	rm -f "$want"
+done
+exit 0

@@ -1,0 +1,31 @@
+/* {{ marker }}
+ * STRATA colours for GTK 4 and libadwaita applications ({{ theme.name }},
+ * accent {{ accent }}). libadwaita takes only colour overrides, not shapes
+ * (ARCHITECTURE.md trade-off T4). */
+@define-color accent_color {{ color.accent }};
+@define-color accent_bg_color {{ color.accent }};
+@define-color accent_fg_color {{ color.void }};
+@define-color destructive_color {{ color.crit }};
+@define-color destructive_bg_color {{ color.crit }};
+@define-color destructive_fg_color {{ color.void }};
+@define-color success_color {{ color.ok }};
+@define-color warning_color {{ color.warn }};
+@define-color error_color {{ color.crit }};
+@define-color window_bg_color {{ color.base }};
+@define-color window_fg_color {{ color.text }};
+@define-color view_bg_color {{ color.raise }};
+@define-color view_fg_color {{ color.text }};
+@define-color headerbar_bg_color {{ color.ridge }};
+@define-color headerbar_fg_color {{ color.text }};
+@define-color headerbar_border_color {{ color.line }};
+@define-color headerbar_backdrop_color {{ color.base }};
+@define-color sidebar_bg_color {{ color.base }};
+@define-color sidebar_fg_color {{ color.text }};
+@define-color card_bg_color {{ color.raise }};
+@define-color card_fg_color {{ color.text }};
+@define-color dialog_bg_color {{ color.raise }};
+@define-color dialog_fg_color {{ color.text }};
+@define-color popover_bg_color {{ color.raise }};
+@define-color popover_fg_color {{ color.text }};
+@define-color thumbnail_bg_color {{ color.raise }};
+@define-color borders {{ color.line }};

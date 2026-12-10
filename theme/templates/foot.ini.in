@@ -1,0 +1,4 @@
+# {{ marker }}
+# Delete this file or remove the line above to manage foot yourself.
+[main]
+include={{ path.config }}/foot/strata-colors.ini

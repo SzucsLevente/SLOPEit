@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=STRATA
+Comment=The STRATA desktop (Cross-Section)
+Exec=strata-session
+Type=Application
+DesktopNames=STRATA

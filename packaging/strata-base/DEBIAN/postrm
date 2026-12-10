@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+if [ "$1" = remove ] || [ "$1" = abort-install ] || [ "$1" = disappear ]; then
+	dpkg-divert --package strata-base --remove --rename \
+		--divert /usr/lib/os-release.debian /usr/lib/os-release >/dev/null || true
+fi
+if [ "$1" = purge ]; then
+	rm -f /etc/systemd/zram-generator.conf.d/95-strata-hwtune.conf
+	for unit in strata-hwtune.service strata-boot-complete.service; do
+		deb-systemd-helper purge "$unit" >/dev/null 2>&1 || true
+	done
+fi
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+exit 0

@@ -1,0 +1,11 @@
+# STRATA login screen for greetd (/etc/greetd/strata.toml).
+# greetd.service reads this file instead of config.toml through
+# /usr/lib/systemd/system/greetd.service.d/strata.conf.
+[terminal]
+vt = 1
+
+# strata-wm --greeter runs strata-greet and exits when it does; greetd then
+# starts the session strata-greet asked for ([greeter] session in strata.conf).
+[default_session]
+command = "strata-wm --greeter"
+user = "_greetd"

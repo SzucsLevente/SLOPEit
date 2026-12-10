@@ -1,0 +1,11 @@
+Package: strata-fonts
+Version: @VERSION@
+Architecture: all
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: fonts
+Priority: optional
+Depends: fontconfig, fonts-jetbrains-mono, fonts-dejavu-core
+Description: STRATA typefaces and font configuration
+ Lexend (SIL OFL 1.1) as the interface typeface and fontconfig rules that
+ make Lexend the default sans-serif and JetBrains Mono the default
+ monospace font, with grayscale anti-aliasing and slight hinting.

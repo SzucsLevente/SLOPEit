@@ -1,0 +1,63 @@
+# STRATA theme tokens: Basalt (dark, default). See docs/DESIGN.md §5.
+# Every STRATA component and every generated third-party theme reads these.
+[theme]
+name = Basalt
+variant = dark
+default-accent = signal
+
+[color]
+void = #07090C
+base = #0D1117
+raise = #141A22
+ridge = #1B232D
+line = #2B3642
+text = #E6EDF3
+muted = #8B98A5
+faint = #5C6773
+ok = #5BD68A
+warn = #F5C04A
+crit = #FF5C5C
+
+[accent]
+signal = #2FD5C8
+ember = #F5A524
+ion = #9D8CFF
+moss = #8BD450
+flare = #FF6B57
+
+[font]
+sans = Lexend
+mono = JetBrains Mono
+# sizes in px at scale 1.0 (96 dpi)
+size = 13
+label-size = 11
+title-size = 12
+lens-size = 18
+clock-size = 64
+
+[shape]
+grid = 4
+line = 1
+focus-line = 2
+chamfer = 8
+shelf = 4
+spine = 36
+spine-compact = 30
+ridge = 24
+ridge-compact = 20
+row = 24
+panel-padding = 12
+
+[motion]
+# milliseconds; the visual tier scales or removes them (DESIGN.md §6-7)
+lens-open = 120
+lens-close = 90
+panel-in = 150
+panel-out = 120
+toast-in = 150
+toast-out = 120
+level = 180
+window-open = 120
+window-close = 90
+layout = 150
+dim-alpha = 0.55

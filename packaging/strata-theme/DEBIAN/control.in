@@ -1,0 +1,11 @@
+Package: strata-theme
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: x11
+Priority: optional
+Depends: @SHLIBS@
+Description: STRATA theme tokens and theme generator
+ The Basalt, Basalt High Contrast and Chalk themes, and strata-themegen,
+ which turns one set of theme tokens into matching settings for GTK 3,
+ GTK 4/libadwaita, Qt 5/6 (qt5ct/qt6ct) and the foot terminal.

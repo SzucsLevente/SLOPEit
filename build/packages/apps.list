@@ -1,0 +1,33 @@
+# STRATA applications (Phase 6, docs/APPS.md). Chosen by measured memory on
+# 1-2 GB machines and by installed size; GTK 3 or Qt with a STRATA theme, never
+# libadwaita (it ignores themes, ARCHITECTURE.md T4).
+#
+# The browser and the PDF viewer were picked by tests/qemu/apps-test.py on an
+# image with every candidate (docs/APPS.md §2): Falkon over Firefox ESR,
+# qpdfview over Evince. Firefox ESR stays one click away in Settings > Software.
+pcmanfm                     # files (GTK 3), 7 MB
+mousepad                    # text editor (GTK 3)
+ristretto                   # images (GTK 3)
+xarchiver                   # archives (GTK 3)
+7zip                        # zip, 7z, tar.* and more for xarchiver
+mpv                         # video and music; the smallest player (every one carries ffmpeg)
+playerctl                   # play/pause/next keys for any player
+falkon                      # web (QtWebEngine): 190 MiB for three tabs at 1 GB, Firefox ESR 301 MiB
+qpdfview                    # PDF: same memory as Evince, 8 MB more on disk beside Falkon's Qt instead of 117 MB
+qt6ct                       # Qt programs take STRATA's palette and fonts
+# --- sound: PipeWire, socket-activated in the user session
+pipewire-audio
+wireplumber
+pipewire-pulse
+# --- removable drives: the shell mounts them through UDisks2
+udisks2
+# --- icons, SVG, fonts, user folders
+librsvg2-common             # GTK's SVG loader: without it symbolic icons are blank
+adwaita-icon-theme
+fonts-liberation            # metric-compatible Arial, Times, Courier for documents and the web
+xdg-user-dirs               # Documents, Pictures ... in the home folder
+gsettings-desktop-schemas   # GTK reads its theme name here: STRATA re-themes running programs through it
+libglib2.0-bin              # the gsettings tool
+# --- night light, app search in Settings
+wlsunset
+appstream

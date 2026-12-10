@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+if [ "$1" = configure ]; then
+	# greetd's own package does not enable it: it becomes the display
+	# manager, and the system boots to the graphical login.
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
+	systemctl enable greetd.service >/dev/null 2>&1 || true
+	systemctl set-default graphical.target >/dev/null 2>&1 || true
+fi
+exit 0

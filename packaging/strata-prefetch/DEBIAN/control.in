@@ -1,0 +1,11 @@
+Package: strata-prefetch
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: admin
+Priority: optional
+Depends: @SHLIBS@, systemd
+Description: boot read-ahead for spinning hard disks
+ Learns which files the boot reads and replays them in physical disk order
+ on later boots, turning thousands of random seeks into one sequential sweep.
+ Does nothing on SSDs and in live sessions.

@@ -1,0 +1,104 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# strata-hwtune: adapt the system to the machine it booted on.
+#
+# Runs once per boot (~10 ms). It only writes to /etc when the right setting
+# differs from the current one, so a normal boot causes no disk writes.
+#   * zram compressor: lz4 on single-core and Atom/Pentium M class CPUs, where
+#     zstd's compression cost shows as stalls (takes effect on the next boot);
+#   * PipeWire: a fixed 1024-sample period (21 ms) on the same weak CPUs, so a
+#     program asking for low latency cannot multiply audio wake-ups;
+#   * fstrim.timer: enabled only when a non-rotational, non-removable disk exists;
+#   * /run/strata/hw.env: facts for later STRATA components (probe, settings).
+set -eu
+
+RUNDIR=/run/strata
+ZRAM_CONF=/etc/systemd/zram-generator.conf.d/95-strata-hwtune.conf
+PW_CONF=/etc/pipewire/pipewire.conf.d/95-strata-hwtune.conf
+PULSE_CONF=/etc/pipewire/pipewire-pulse.conf.d/95-strata-hwtune.conf
+
+mkdir -p "$RUNDIR"
+
+cores=$(grep -c '^processor' /proc/cpuinfo || echo 1)
+model=$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -n 1)
+mem_kb=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
+
+algo=zstd
+case "$model" in
+	*Atom*|*"Pentium(R) M"*|*"Celeron(R) M"*|*"Pentium M"*|*"Celeron M"*|*Geode*|*VIA*) algo=lz4 ;;
+esac
+[ "$cores" -le 1 ] && algo=lz4
+
+# write_if_different FILE CONTENT: no disk write on a normal boot.
+write_if_different() {
+	if [ ! -e "$1" ] || [ "$(cat "$1")" != "$2" ]; then
+		mkdir -p "${1%/*}"
+		printf '%s\n' "$2" > "$1"
+	fi
+}
+
+cpu_class=normal
+[ "$algo" = lz4 ] && cpu_class=weak
+if [ "$cpu_class" = weak ]; then
+	write_if_different "$PW_CONF" "# Written by strata-hwtune: weak CPU, fixed audio period.
+context.properties = {
+    default.clock.quantum = 1024
+    default.clock.min-quantum = 1024
+}"
+	write_if_different "$PULSE_CONF" "# Written by strata-hwtune: weak CPU, fixed audio period.
+pulse.properties = {
+    pulse.min.req = 1024/48000
+    pulse.min.quantum = 1024/48000
+}"
+else
+	rm -f "$PW_CONF" "$PULSE_CONF"
+fi
+
+if [ "$algo" = zstd ]; then
+	[ -e "$ZRAM_CONF" ] && rm -f "$ZRAM_CONF"
+else
+	want="# Written by strata-hwtune: weak CPU ($cores core(s), $model).
+[zram0]
+compression-algorithm = lz4"
+	if [ ! -e "$ZRAM_CONF" ] || [ "$(cat "$ZRAM_CONF")" != "$want" ]; then
+		mkdir -p "${ZRAM_CONF%/*}"
+		printf '%s\n' "$want" > "$ZRAM_CONF"
+	fi
+fi
+
+# Rotational state of the disk that holds /
+root_rot=unknown
+root_src=$(findmnt -n -o SOURCE / 2>/dev/null || true)
+case "$root_src" in
+	/dev/*)
+		pk=$(lsblk -n -d -o PKNAME "$root_src" 2>/dev/null | head -n 1 || true)
+		dev=${pk:-${root_src#/dev/}}
+		[ -r "/sys/block/$dev/queue/rotational" ] && root_rot=$(cat "/sys/block/$dev/queue/rotational")
+		;;
+esac
+
+# Any internal SSD present?
+ssd=0
+for q in /sys/block/*/queue/rotational; do
+	[ -r "$q" ] || continue
+	d=${q%/queue/rotational}
+	case "${d##*/}" in loop*|ram*|zram*|sr*|fd*) continue ;; esac
+	[ "$(cat "$d/removable" 2>/dev/null || echo 1)" = 0 ] || continue
+	[ "$(cat "$q")" = 0 ] && ssd=1
+done
+if [ "$ssd" = 1 ] && ! systemctl -q is-enabled fstrim.timer 2>/dev/null; then
+	systemctl enable --now fstrim.timer >/dev/null 2>&1 || true
+fi
+
+# Values are quoted for both sh and systemd EnvironmentFile= parsing.
+model_q=$(printf '%s' "$model" | tr -d "\"'\\\\")
+cat > "$RUNDIR/hw.env.tmp" <<ENV
+STRATA_CPU_MODEL="$model_q"
+STRATA_CPU_CORES=$cores
+STRATA_MEM_KB=$mem_kb
+STRATA_ZRAM_ALGO=$algo
+STRATA_CPU_CLASS=$cpu_class
+STRATA_ROOT_ROTATIONAL=$root_rot
+STRATA_HAS_SSD=$ssd
+ENV
+mv "$RUNDIR/hw.env.tmp" "$RUNDIR/hw.env"
