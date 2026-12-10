@@ -81,7 +81,25 @@ Total: 72 minutes of testing. Every suite passed.
 
 ### 2.2 Reproducibility
 
-REPRO
+`tests/reproducible.sh` builds the packages and the ISO twice from one commit
+(same snapshot, same `SOURCE_DATE_EPOCH`) in separate directories and compares
+them. Three rounds found four causes; each round's fix was checked by another
+double build:
+
+| Differed | Cause | Fix |
+|---|---|---|
+| `live/initrd.img` | the build ran chroot tools with an empty environment, dropping `SOURCE_DATE_EPOCH`; console-setup's initramfs hook compiles the keymap into a `mktemp` file whose random name is written into the image | the epoch is passed in; a hook (`zz-strata-reproducible`) gives the keymap a fixed name |
+| `/etc/.updated`, `/var/.updated` | the build's wall-clock time | `SOURCE_DATE_EPOCH`, the time mksquashfs gives every file |
+| the AppStream cache | libxmlb stores strings in the order the build host's filesystem lists files | not shipped: it was the C-locale cache, which en_US sessions never read; each user's first search builds one (§5.3) |
+| `live/filesystem.size` | `du` counts the blocks the build host gave each directory | file sizes rounded to 4 KiB blocks |
+
+Result on commit 5b9a2ff: all nine STRATA packages and the two ISO images
+are **byte-identical** (SHA-256 `c99aea9b4805e4845abecc2e41ef1d9e72562499e0db625d8ad19963a6548f88`).
+
+The release run above used the ISO built before these fixes. The fixed image
+passed the live 1 GB boot and the UEFI + LUKS install again (the initramfs
+change is on the unlock path); the last two fixes only remove a cache that
+was not read and change a size note that nothing in the system reads.
 
 ## 3. Budgets
 
