@@ -3,12 +3,13 @@
 # Build STRATA's own packages and index them as a local apt repository that
 # build-iso.sh adds to the image build.
 #
-#   sudo packaging/build-debs.sh [--arch amd64|i386] [--keyring FILE]
+#   sudo packaging/build-debs.sh [--arch amd64|i386] [--keyring FILE] [--out DIR]
 #
 # Compiled code is built inside the Debian 13 builder chroot
 # (build/builder/builder.sh), so it links against exactly the libraries the
 # image ships; dpkg-shlibdeps computes the library dependencies.
-# Output: build/out/repo-ARCH/*.deb, Packages(.xz), Release
+# Output: build/out/repo-ARCH/*.deb, Packages(.xz), Release (DIR/repo-ARCH with --out;
+# build-iso.sh --out passes its own output directory)
 set -euo pipefail
 
 # shellcheck source=build/lib/common.sh
@@ -21,12 +22,14 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--arch) ARCH=$2; shift 2 ;;
 		--keyring) KEYRING=$(realpath "$2"); shift 2 ;;
-		-h|--help) sed -n '3,12p' "$0"; exit 0 ;;
+		--out) OUT_DIR=$2; shift 2 ;;
+		-h|--help) sed -n '3,13p' "$0"; exit 0 ;;
 		*) die "unknown option: $1" ;;
 	esac
 done
 case "$ARCH" in amd64|i386) ;; *) die "unsupported architecture: $ARCH" ;; esac
-REPO=$STRATA_ROOT/$OUT_DIR/repo-$ARCH
+case "$OUT_DIR" in /*) ;; *) OUT_DIR=$STRATA_ROOT/$OUT_DIR ;; esac
+REPO=$OUT_DIR/repo-$ARCH
 STAGE=$STRATA_ROOT/build/work/stage-$ARCH
 SHL=$STRATA_ROOT/build/work/shlibs-$ARCH
 

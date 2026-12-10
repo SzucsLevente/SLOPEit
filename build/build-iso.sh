@@ -96,7 +96,7 @@ log "STRATA $STRATA_VERSION | $ARCH | $VARIANT | snapshot: ${SNAPSHOT:-none (liv
 
 # ---------------------------------------------------------------------------
 log "1/6 STRATA packages"
-"$STRATA_ROOT/packaging/build-debs.sh" --arch "$ARCH" --keyring "$KEYRING"
+"$STRATA_ROOT/packaging/build-debs.sh" --arch "$ARCH" --keyring "$KEYRING" --out "$OUT_DIR"
 if [ -n "$KERNEL_DIR" ]; then
 	cp "$KERNEL_DIR"/*.deb "$REPO/"
 	(cd "$REPO" && apt-ftparchive packages . > Packages && xz -9kf Packages &&

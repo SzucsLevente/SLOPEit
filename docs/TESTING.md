@@ -44,11 +44,56 @@ picks suites, `--list` names them.
 
 ## 2. Release run (0.7)
 
-RESULTS
+`tests/run-all.sh` on `strata-0.7-amd64-standard.iso` (862 MiB), commit
+24fbacc, 2026-12-09. The test host has no KVM, so QEMU emulates the CPU; the
+host restarted 49 minutes in, and `--resume` ran the last two suites on the
+same ISO.
+
+| Suite | Result | Time | Notes |
+|---|---|---|---|
+| compositor | pass | 0 min 51 s | 22 checks |
+| two screens | pass | 0 min 9 s | 14 checks |
+| shell | pass | 0 min 55 s | 35 checks |
+| shell, ASan + UBSan | pass | 0 min 56 s | 34 checks (the memory check is skipped: the sanitizer inflates memory) |
+| Settings and installer | pass | 0 min 58 s | 27 checks |
+| Settings and installer, ASan + UBSan | pass | 0 min 59 s | 26 checks (memory check skipped, as above) |
+| live desktop, 1 GB, BIOS | pass | 4 min 35 s | 146.5 MiB in use with compositor, shell and a terminal |
+| live desktop, 2 GB, UEFI | pass | 4 min 35 s | 170.7 MiB in use (more page cache kept with more RAM) |
+| install, BIOS | pass | 12 min 7 s | 10 checks |
+| install, UEFI + LUKS | pass | 10 min 55 s | 12 checks |
+| install beside another system | pass | 9 min 33 s | 11 checks |
+| install, slow disk + benchmark | pass | 14 min 14 s | 10 checks; strata-bench output in §3 |
+| programs, 1 GB | pass | 11 min 54 s | 131.1 MiB at idle; nine programs, table in [APPS.md](APPS.md) §2 |
+
+Total: 72 minutes of testing. Every suite passed.
+
+### 2.1 Found and fixed by this phase's runs
+
+| Found | Fix |
+|---|---|
+| Animations ran at 1808 frames per second on QEMU's display: a display without vblank events (virtual GPUs, and simpledrm or efifb on an old machine whose GPU has no working driver) finishes a page flip at once, and every flip asked for the next frame | the compositor never draws an animation frame sooner than one refresh period after the previous one (a timer, and early frame events are held back); 68–69 fps on QEMU's display, whose mode is above 60 Hz, and 59.5 fps on the 60 Hz test output. The compositor test and strata-bench now flag animations faster than the display |
+| The first fix only paced the frames the compositor asked for itself: the DRM backend's own frame events still gave 139–197 fps (the headless test output, which ticks on its own, could not show this) | early frame events are deferred in the frame handler itself (second commit) |
+| QEMU (the host's emulator, not STRATA) crashed once 1.2 s into the UEFI boot | `run-all.sh` retries a suite whose emulator crashed once, with single-threaded emulation, and says so in the summary |
+| The host restarted during a run | `run-all.sh --resume` keeps the suites that passed on the same ISO |
+| strata-bench counted the floppy drive as a disk, could not tell interrupt load from process load, called an unpaced 1800 fps "ok", and told live users that the first installed boot is slower | real disks only; CPU time charged to processes is shown next to the total; frame rates far above the display are "over"; boot notes match live and installed systems |
+
+### 2.2 Reproducibility
+
+REPRO
 
 ## 3. Budgets
 
-BUDGETS
+Measured by strata-bench inside the tests above: the installed system on the
+throttled "2008 hard disk" at 1 GB (installed), the live system at 1 GB
+(live). A figure is **valid** when emulating the CPU cannot change it.
+
+| Budget | Target | Measured | Valid? |
+|---|---|---|---|
+| Idle RAM at the desktop | < 250 MB | installed 129 MiB; live 147 MiB with a terminal open (2 GB: 171 MiB). ARCHITECTURE.md §9.1 estimated 158 MB | **yes**: memory does not depend on CPU speed |
+| Boot, bootloader to desktop, HDD | < 20 s | installed 65.1 s (kernel 17.9 s, userspace 37.7 s; slowest: console-setup 19.0 s, the disk device 14.3 s, tlp 8.3 s); live 95 s | **no**: QEMU without KVM runs the CPU 5–20× slower, and console-setup (compiling the keymap) is pure CPU work. strata-bench on real hardware decides (§4); the design estimate is 12 s (ARCHITECTURE.md §9.2) |
+| Idle CPU | ≈ 0 | STRATA's processes wake 0.1 times a second (budget < 30) and wrote 0 kB to disk in 60 s; all processes together used 0.45 % of the CPU (connmand 140 ms a minute); the machine as a whole 4.3 %, the rest is interrupts | **partly**: wake-ups, disk writes and per-process time are valid; the 4.3 % total is the emulated timer and interrupt work of a CPU that is emulated, and must be measured on hardware |
+| 60 fps or graceful degradation | FULL: 60 fps, 95 % of frames ≤ 18 ms; otherwise a lower tier | software rendering at 1280×800 took 27 ms for the probe frame, so AUTO chose STILL (no motion): graceful degradation working as designed. Forced to FULL: 68–69 fps, paced to the display, 95 % of frames composed in 16.0 ms (live) and 2.3 ms (installed), none late | **partly**: tier choice and pacing are valid; compose times on a real Core 2 Duo are expected to be lower than under emulation |
+| Program start (installed, slow disk) | (no budget; ARCHITECTURE.md §7 compares) | terminal 1.3 s, Settings 8.0 s, files 2.8 s, editor 7.1 s, browser 22.3 s; memory 6–22 MiB each, browser 133 MiB | **no** for times, **yes** for memory |
 
 ## 4. Benchmarking a real machine
 
@@ -86,7 +131,7 @@ the code. "Not done" items are listed with what doing them would cost.
 
 | Item | Why |
 |---|---|
-| Boot time, animation frame rate and idle CPU on a real 2008 machine | the test host has no KVM: QEMU emulates the CPU, so boot takes about 110 s instead of the budgeted 12–20 s and idle CPU includes the emulator's interrupt overhead. Memory figures are valid. `strata-bench` (§4) gives the real numbers on a real machine |
+| Boot time, animation frame rate and idle CPU on a real 2008 machine | the test host has no KVM: QEMU emulates the CPU, so boot takes 65 s (installed, slow disk) to 95 s (live) instead of the budgeted < 20 s and idle CPU includes the emulator's interrupt overhead. Memory figures are valid. `strata-bench` (§4) gives the real numbers on a real machine |
 | Boot prefetch gain on an HDD | the live system runs from a squashfs image, where prefetch correctly does nothing; the throttled-disk install test is an upper bound with an emulated CPU |
 | Bluetooth row, night light, Wi-Fi with real chips, suspend/resume, laptop lid and backlight, battery | QEMU has no Bluetooth adapter, gamma ramps, Wi-Fi, battery or backlight; these code paths are built but have not run (the battery tier cap is tested through the compositor's action, not a real battery) |
 | GPU rendering (GLES2) on Intel GMA/X3100, Radeon, GeForce | every test runs with software rendering (pixman), the fallback for machines without a usable GPU; the GLES2 path is wlroots' own |

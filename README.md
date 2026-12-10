@@ -19,16 +19,17 @@ interface called **Cross-Section**.
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Settings (15 pages), strata-admin, the polkit agent, display configuration; Phase 5 measurements |
 | [docs/APPS.md](docs/APPS.md) | the application set and how it was measured, third-party theming, low-end mode, Phase 6 shell, accessibility and Settings additions |
 | [docs/INSTALL.md](docs/INSTALL.md) | the installer: what it supports, scripted installs, install tests |
+| [docs/TESTING.md](docs/TESTING.md) | every test and how to run it, the 0.7 release run, budgets against measurements, benchmarking a real machine (`strata-bench`), known limitations |
 | [docs/DESIGN.md](docs/DESIGN.md) | Cross-Section concept, ASCII mockups, motion, colour/type tokens, low-end mode, accessibility, all keyboard shortcuts |
 
 ## Performance budgets
 
-| Budget | Target | Design estimate |
-|---|---|---|
-| Idle RAM at desktop | < 250 MB | ~158 MB |
-| Boot to desktop (HDD, from bootloader) | < 20 s | ~12 s |
-| Idle CPU | ≈ 0 % | < 1 %, event-driven only |
-| UI animation | 60 fps or graceful degradation | FULL / LITE / STILL tiers + runtime guard |
+| Budget | Target | Design estimate | Measured in QEMU, 1 GB, no GPU ([TESTING.md](docs/TESTING.md) §3) |
+|---|---|---|---|
+| Idle RAM at desktop | < 250 MB | ~158 MB | 129 MiB installed, 147 MiB live |
+| Boot to desktop (HDD, from bootloader) | < 20 s | ~12 s | not measurable: the test host emulates the CPU (65 s); run `strata-bench` on the machine |
+| Idle CPU | ≈ 0 % | < 1 %, event-driven only | STRATA wakes 0.1 times/s, 0 kB written; all processes 0.45 % |
+| UI animation | 60 fps or graceful degradation | FULL / LITE / STILL tiers + runtime guard | software rendering too slow for FULL, so STILL was chosen; when forced, frames paced to the display, none late |
 
 ## Quick start
 
@@ -37,10 +38,14 @@ sudo build/build-iso.sh
 ```
 
 ```bash
-tests/qemu/boot-test.py build/out/strata-0.6-amd64-standard.iso --mem 1024 --desktop
+tests/qemu/boot-test.py build/out/strata-0.7-amd64-standard.iso --mem 1024 --desktop
 ```
 
-Details, host requirements and options: [docs/BUILD.md](docs/BUILD.md).
+```bash
+tests/run-all.sh
+```
+
+Details, host requirements and options: [docs/BUILD.md](docs/BUILD.md); every test: [docs/TESTING.md](docs/TESTING.md). On a real machine, `strata-bench` measures each budget.
 
 ## Phases
 
@@ -52,4 +57,4 @@ Details, host requirements and options: [docs/BUILD.md](docs/BUILD.md).
 | 4 | Shell: Spine, strata, command lens, notifications, lock screen, login | **done** |
 | 5 | Settings app + installer | **done** |
 | 6 | App selection, third-party theming, low-end mode | **done** |
-| 7 | QEMU tests (1 GB / 2 GB, no GPU), benchmark script, known limitations | next |
+| 7 | QEMU tests (1 GB / 2 GB, no GPU), benchmark script, known limitations | **done** |
