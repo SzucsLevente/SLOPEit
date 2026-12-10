@@ -166,7 +166,11 @@ cp "$ROOTFS/boot/vmlinuz-$kver" "$STAGING/live/vmlinuz"
 cp "$ROOTFS/boot/initrd.img-$kver" "$STAGING/live/initrd.img"
 # shellcheck disable=SC2016  # ${Package} is a dpkg-query field, not a shell variable
 chroot "$ROOTFS" dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > "$STAGING/live/filesystem.packages"
-du -sx --block-size=1 "$ROOTFS" | cut -f1 > "$STAGING/live/filesystem.size"
+# Space the root filesystem needs: file sizes rounded up to 4 KiB blocks plus
+# a block per directory. Not "du": how many blocks the build host gave each
+# directory varies, and the image would differ between two builds.
+find "$ROOTFS" -xdev -printf '%y %s\n' |
+	awk '{ n += ($1 == "d") ? 4096 : int(($2 + 4095) / 4096) * 4096 } END { printf "%d\n", n }' > "$STAGING/live/filesystem.size"
 # -reproducible and SOURCE_DATE_EPOCH give byte-identical images for identical trees.
 mksquashfs "$ROOTFS" "$STAGING/live/filesystem.squashfs" \
 	-noappend -reproducible -comp "$SQUASHFS_COMP" -Xcompression-level "$SQUASHFS_LEVEL" \
