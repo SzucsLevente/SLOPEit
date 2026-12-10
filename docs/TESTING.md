@@ -75,6 +75,8 @@ Total: 72 minutes of testing. Every suite passed.
 | The first fix only paced the frames the compositor asked for itself: the DRM backend's own frame events still gave 139–197 fps (the headless test output, which ticks on its own, could not show this) | early frame events are deferred in the frame handler itself (second commit) |
 | QEMU (the host's emulator, not STRATA) crashed once 1.2 s into the UEFI boot | `run-all.sh` retries a suite whose emulator crashed once, with single-threaded emulation, and says so in the summary |
 | The host restarted during a run | `run-all.sh --resume` keeps the suites that passed on the same ISO |
+| `build-iso.sh --out DIR` looked for STRATA's packages in DIR while `build-debs.sh` always wrote them to `build/out`: every build with `--out` failed (found by the reproducibility check) | `build-debs.sh --out`, passed on by `build-iso.sh` |
+| Two builds of one commit gave different ISOs (§2.2) | fixed: initramfs, update stamps, AppStream cache |
 | strata-bench counted the floppy drive as a disk, could not tell interrupt load from process load, called an unpaced 1800 fps "ok", and told live users that the first installed boot is slower | real disks only; CPU time charged to processes is shown next to the total; frame rates far above the display are "over"; boot notes match live and installed systems |
 
 ### 2.2 Reproducibility
@@ -163,4 +165,5 @@ the code. "Not done" items are listed with what doing them would cost.
 | Sticky keys do not latch Super | tapping Super opens the lens (T22) |
 | Without a GPU, mpv uses `vo=wlshm` | CPU scaling instead of OpenGL on llvmpipe (T25) |
 | Encrypted installs use LUKS2 with PBKDF2 | Argon2 would need too much RAM to unlock on 1 GB (T10) |
+| Settings › Software builds its program index at the first search | the image ships no AppStream cache (§2.2); each user's first search builds one, 38 ms on the test host |
 | Most Wi-Fi chips of the period need non-free firmware | the standard image includes it; the `free` variant does not (T1) |
