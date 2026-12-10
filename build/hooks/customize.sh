@@ -8,7 +8,10 @@ set -euo pipefail
 
 ROOT=$1
 [ -d "$ROOT/etc" ] || { echo "customize.sh: $ROOT is not a root filesystem" >&2; exit 1; }
-in_root() { chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 "$@"; }
+# SOURCE_DATE_EPOCH reaches the tools inside (mkinitramfs, appstreamcli) so
+# that two builds of one tree give the same files.
+in_root() { chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 \
+	SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "$@"; }
 
 echo "I: STRATA customize: identity"
 echo strata > "$ROOT/etc/hostname"
@@ -93,6 +96,17 @@ EOF
 echo "I: STRATA customize: initramfs (lz4, live-boot)"
 in_root update-initramfs -u -k all >/dev/null
 
+# The AppStream cache of installed programs (Settings › Software) records
+# the times of the files it was built from; with those clamped to
+# SOURCE_DATE_EPOCH, as mksquashfs stores them, it is the same every build.
+if [ -x "$ROOT/usr/bin/appstreamcli" ]; then
+	echo "I: STRATA customize: AppStream cache"
+	for d in usr/share/metainfo usr/share/swcatalog var/cache/swcatalog; do
+		[ -d "$ROOT/$d" ] && find "$ROOT/$d" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+	done
+	in_root appstreamcli refresh-cache --force >/dev/null
+fi
+
 echo "I: STRATA customize: clean-up for a reproducible, private image"
 in_root apt-get clean
 # Package indexes are large and dated; apt fetches fresh ones. Keep lists/partial,
@@ -114,8 +128,10 @@ rm -f "$ROOT/var/lib/strata-prefetch/boot.list"
 # Mark /etc and /var as up to date with /usr. Without these stamps systemd treats
 # every live boot as the first boot after an update (ConditionNeedsUpdate=) and
 # re-runs ldconfig, hwdb and journal-catalog updates: seconds of disk I/O.
-usr_ns=$(stat -c '%Y %y' "$ROOT/usr" | awk '{ split($3, t, "."); printf "%s%09d\n", $1, substr(t[2] "000000000", 1, 9) }')
+# mksquashfs -reproducible stores every file time as SOURCE_DATE_EPOCH, so
+# /usr and the stamps all carry that time ("newer than" is then false).
+touch -d "@$SOURCE_DATE_EPOCH" "$ROOT/usr"
 for d in etc var; do
-	printf 'TIMESTAMP_NSEC=%s\n' "$usr_ns" > "$ROOT/$d/.updated"
-	touch -r "$ROOT/usr" "$ROOT/$d/.updated"
+	printf 'TIMESTAMP_NSEC=%s000000000\n' "$SOURCE_DATE_EPOCH" > "$ROOT/$d/.updated"
+	touch -d "@$SOURCE_DATE_EPOCH" "$ROOT/$d/.updated"
 done
