@@ -4,7 +4,7 @@ set -e
 
 if [ "$1" = configure ]; then
 	# Units shipped by this package (same logic debhelper generates).
-	for unit in strata-hwtune.service strata-boot-complete.service; do
+	for unit in strata-hwtune.service strata-boot-complete.service strata-update.timer; do
 		deb-systemd-helper unmask "$unit" >/dev/null || true
 		if deb-systemd-helper --quiet was-enabled "$unit"; then
 			deb-systemd-helper enable "$unit" >/dev/null || true
@@ -16,9 +16,11 @@ if [ "$1" = configure ]; then
 	# First installation only: switch off periodic jobs that wake the disk for
 	# work a desktop user does not need. Later changes by the admin are kept.
 	if [ -z "$2" ]; then
-		for unit in strata-hwtune.service strata-boot-complete.service; do
+		for unit in strata-hwtune.service strata-boot-complete.service strata-update.timer; do
 			deb-systemd-helper enable "$unit" >/dev/null || true
 		done
+		# "Updates are ready" in every user's session (event-driven, docs/UPDATES.md).
+		systemctl --global enable strata-update-notify.path strata-update-notify-login.path >/dev/null 2>&1 || true
 		for timer in apt-daily.timer apt-daily-upgrade.timer e2scrub_all.timer fstrim.timer man-db.timer; do
 			systemctl disable "$timer" >/dev/null 2>&1 || true
 		done

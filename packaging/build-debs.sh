@@ -130,6 +130,25 @@ subst all "" "$p/usr/lib/os-release"
 write_copyright "$p" strata-base
 finish_deb "$p" strata-base all ""
 
+# --- strata-archive-keyring (needs the repository's public key) ----------------
+# The apt source, signing key and pinning for STRATA's own repository, as a
+# package so that a new key or address can arrive as an ordinary update.
+# STRATA_REPO_KEY: another public key file (tests/updates-test.sh).
+keyfile=${STRATA_REPO_KEY:-$STRATA_ROOT/packaging/keys/strata-archive-keyring.asc}
+if [ -s "$keyfile" ] && [ -n "${STRATA_REPO_URL:-}" ]; then
+	host=$(printf '%s\n' "$STRATA_REPO_URL" | sed -E 's|^[a-z]+://([^/:]+).*|\1|')
+	p=$WORK/strata-archive-keyring
+	cp -a "$STRATA_ROOT/packaging/strata-archive-keyring/root" "$p"
+	install -D -m 0644 "$keyfile" "$p/usr/share/keyrings/strata-archive-keyring.asc"
+	sed -i -e "s|@REPO_URL@|$STRATA_REPO_URL|g" -e "s|@REPO_HOST@|$host|g" -e "s|@SUITE@|$SUITE|g" \
+		"$p/etc/apt/sources.list.d/strata.sources" "$p/etc/apt/preferences.d/strata" \
+		"$p/etc/apt/apt.conf.d/52strata-unattended-upgrades"
+	write_copyright "$p" strata-archive-keyring
+	finish_deb "$p" strata-archive-keyring all ""
+else
+	log "no packaging/keys/strata-archive-keyring.asc: images get no STRATA update source (docs/UPDATES.md)"
+fi
+
 # --- strata-prefetch -------------------------------------------------------------
 p=$WORK/strata-prefetch
 take "$p" /usr/lib/strata/strata-prefetch /usr/lib/systemd/system/strata-prefetch.service \

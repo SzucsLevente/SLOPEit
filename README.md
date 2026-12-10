@@ -19,6 +19,7 @@ interface called **Cross-Section**.
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Settings (15 pages), strata-admin, the polkit agent, display configuration; Phase 5 measurements |
 | [docs/APPS.md](docs/APPS.md) | the application set and how it was measured, third-party theming, low-end mode, Phase 6 shell, accessibility and Settings additions |
 | [docs/INSTALL.md](docs/INSTALL.md) | the installer: what it supports, scripted installs, install tests |
+| [docs/UPDATES.md](docs/UPDATES.md) | how updates reach a machine (Debian and STRATA's signed repository), the one-time setup, publishing an update |
 | [docs/TESTING.md](docs/TESTING.md) | every test and how to run it, the 0.7 release run, budgets against measurements, benchmarking a real machine (`strata-bench`), known limitations |
 | [docs/DESIGN.md](docs/DESIGN.md) | Cross-Section concept, ASCII mockups, motion, colour/type tokens, low-end mode, accessibility, all keyboard shortcuts |
 

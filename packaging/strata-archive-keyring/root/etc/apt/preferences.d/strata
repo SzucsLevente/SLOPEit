@@ -1,0 +1,11 @@
+# STRATA's repository may provide only STRATA's own packages. Whatever else it
+# might offer is never installed, so a mistake or a break-in there cannot
+# replace Debian's packages. Pinned by the repository's host name, which the
+# repository itself cannot change.
+Package: *
+Pin: origin "@REPO_HOST@"
+Pin-Priority: -1
+
+Package: strata-*
+Pin: origin "@REPO_HOST@"
+Pin-Priority: 500

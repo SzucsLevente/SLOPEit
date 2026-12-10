@@ -1,0 +1,7 @@
+# STRATA's own packages (strata-wm, strata-shell, Settings, installer...).
+# Debian's packages come from debian.sources.
+Types: deb
+URIs: @REPO_URL@
+Suites: @SUITE@
+Components: main
+Signed-By: /usr/share/keyrings/strata-archive-keyring.asc

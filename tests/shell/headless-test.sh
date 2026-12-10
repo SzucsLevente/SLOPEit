@@ -157,6 +157,21 @@ check "notifications are kept for the system panel" wait_for 2 sh -c \
 	"timeout 2 gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications \
 	-m org.freedesktop.Notifications.GetCapabilities | grep -q body"
 
+# --- "updates are ready" (strata-base's notifier, docs/UPDATES.md) ----------------
+upd=$(mktemp -d)
+printf '3\nlibc6\nstrata-shell\nstrata-wm\n' > "$upd/state"
+notify_updates() { STRATA_UPDATES_STATE=$upd/state XDG_STATE_HOME=$upd "$SRC/packaging/strata-base/root/usr/lib/strata/strata-update-notify"; }
+notify_updates
+check "the update notifier reaches the shell" cmp -s "$upd/state" "$upd/strata/updates-notified"
+shot 08b-updates-toast 0.8
+touch -d '1 hour ago' "$upd/strata/updates-notified"
+notify_updates
+check "the same updates are announced only once" test -n "$(find "$upd/strata/updates-notified" -mmin +30)"
+printf '0\n' > "$upd/state"
+notify_updates
+check "no updates: nothing remembered" test ! -e "$upd/strata/updates-notified"
+rm -rf "$upd"
+
 # --- strata --------------------------------------------------------------------
 strata-ctl context
 shot 09-context

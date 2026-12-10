@@ -116,7 +116,7 @@ call), `gvfsd*` (file manager), `pipewire`/`wireplumber`/`pipewire-pulse` (user 
 
 ### 2.3 Masked / removed
 
-`apt-daily*.timer` (replaced by `strata-update.timer`: weekly, on AC and idle), `man-db.timer`,
+`apt-daily*.timer` (replaced by `strata-update.timer`: weekly refresh, on AC, lowest priority; switched back on by Settings' automatic security updates), `man-db.timer`,
 `e2scrub_all.timer`, `fstrim.timer` (re-enabled only on non-rotational disks), `cron`,
 `rsyslog`, `plymouth`, `ModemManager` (installable), `cups-browsed` (CUPS 2.4 discovers
 driverless printers itself), `unattended-upgrades` (Python, wakes daily).
@@ -493,9 +493,11 @@ Rules for every STRATA process:
   the USB/DVD read speed. zstd-19 is within ~5 % of xz's size and decompresses 3–5× faster.
 * **Live mode:** live-boot with menu entries *Live*, *Live (copy to RAM — needs 2 GB)*,
   *Live (safe graphics: pixman, no KMS modeset)*, *Install*, *Legacy CPU* (i686: `forcepae`).
-* **Updates:** Debian security + updates, and the STRATA repo (signed with a project key
-  shipped in `strata-archive-keyring`). `strata-update.timer` checks weekly on AC + idle;
-  Settings › Updates installs. Automatic security installs are opt-in.
+* **Updates:** Debian security + updates, and the STRATA repo on GitHub Pages (signed with a
+  project key shipped in `strata-archive-keyring`, which may provide only `strata-*`
+  packages). `strata-update.timer` wakes daily and refreshes weekly on AC; a notification
+  tells administrators; Settings › Updates installs. Automatic security installs are
+  opt-in. Details: [UPDATES.md](UPDATES.md).
 
 ---
 

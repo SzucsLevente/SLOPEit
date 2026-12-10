@@ -36,6 +36,7 @@ desktop on the virtual screen.
 | install, UEFI + LUKS | `… --firmware uefi --encrypt --mem 2048` | the same, encrypted root unlocked at boot, ESP |
 | install beside another system | `… --mode free` | installs into free space, the old partition stays |
 | install, slow disk + benchmark | `… --hdd --bench` | boots the installed system from a disk throttled to 60 MB/s and 90 operations/s (a 2008 laptop drive), logs in automatically, runs strata-bench with program start-up |
+| updates | `tests/updates-test.sh ISO` | on the ISO's root filesystem, against a local signed repository: the keyring package and update units install, apt verifies the signature and refuses a tampered index, every STRATA package is offered and counted, a signed non-STRATA package is never installed, automatic updates take STRATA's, the upgrade installs ([UPDATES.md](UPDATES.md) §5) |
 | programs, 1 GB | `tests/qemu/apps-test.py ISO --mem 1024 --only …` | a hot-plugged USB stick (toast, DRIVE row), the compositor restarting a killed shell, every shipped program's window, memory, idle CPU and screenshot, no GTK theme errors, no OOM kills |
 
 `tests/run-all.sh` runs all of the above in order and writes
@@ -160,6 +161,7 @@ the code. "Not done" items are listed with what doing them would cost.
 
 | Item | Cost or reason |
 |---|---|
+| The package publishing workflow has not run yet | it needs the signing key and the GitHub secret, which only the owner can create ([UPDATES.md](UPDATES.md) §3); everything it runs is tested locally. Machines installed from 0.7 or earlier images have no STRATA update source |
 | Screen magnifier | a scaled re-render around the pointer on every frame: the most expensive thing STRATA could do on pixman, and it must be measured on Atom-class machines first. Text size (to 200 %), pointer size and high contrast are there |
 | Screen reader for the shell's own surfaces (Spine, lens, strata) | Orca reads programs; the shell has no AT-SPI tree, which needs the at-spi2 bus in every session |
 | Translations | the interface is English only; the code has no gettext markup yet |

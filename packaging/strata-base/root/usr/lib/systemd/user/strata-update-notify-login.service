@@ -1,0 +1,8 @@
+[Unit]
+Description=STRATA: tell the user after login that updates are ready
+
+[Service]
+Type=oneshot
+# Stays "active" for the session, so the path unit does not start it again.
+RemainAfterExit=yes
+ExecStart=/usr/lib/strata/strata-update-notify

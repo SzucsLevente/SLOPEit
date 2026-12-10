@@ -1,0 +1,87 @@
+# Build STRATA's packages and publish them as the signed apt repository that
+# installed systems update from (docs/UPDATES.md), on GitHub Pages.
+#
+# Runs when a version tag (v0.7.1, ...) is pushed, or by hand from the
+# Actions tab. Needs, once: the public key committed in
+# packaging/keys/strata-archive-keyring.asc, the secret key as the Actions
+# secret STRATA_REPO_SIGNING_KEY (packaging/repo-key.sh does both), and
+# Settings > Pages > Source: "GitHub Actions".
+name: Publish packages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # A Debian 13 host, as for local builds: the packages come out identical
+    # to tests/reproducible.sh's. Privileged for the builder chroot's mounts.
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - name: Host tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git mmdebstrap \
+            debian-archive-keyring apt-utils dpkg-dev xz-utils gnupg
+
+      - uses: actions/checkout@v4
+
+      - name: Check the version
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          version=$(sed -n 's/^STRATA_VERSION="\(.*\)"/\1/p' build/config/build.conf)
+          echo "STRATA_VERSION=$version"
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              [ "${GITHUB_REF#refs/tags/v}" = "$version" ] || {
+                echo "::error::tag ${GITHUB_REF#refs/tags/} does not match STRATA_VERSION=$version in build/config/build.conf"
+                exit 1; } ;;
+          esac
+          [ -s packaging/keys/strata-archive-keyring.asc ] || {
+            echo "::error::no packaging/keys/strata-archive-keyring.asc: run packaging/repo-key.sh first"
+            exit 1; }
+
+      - name: Signing key
+        env:
+          STRATA_REPO_SIGNING_KEY: ${{ secrets.STRATA_REPO_SIGNING_KEY }}
+        run: |
+          [ -n "$STRATA_REPO_SIGNING_KEY" ] || {
+            echo "::error::the Actions secret STRATA_REPO_SIGNING_KEY is not set (packaging/repo-key.sh)"
+            exit 1; }
+          printf '%s\n' "$STRATA_REPO_SIGNING_KEY" | gpg --batch --import
+          fpr=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+          echo "SIGNING_KEY=$fpr" >> "$GITHUB_ENV"
+
+      - name: Build packages
+        run: packaging/build-debs.sh
+
+      - name: Signed repository
+        run: packaging/publish-repo.sh --key "$SIGNING_KEY" --out _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

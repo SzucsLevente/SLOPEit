@@ -1,0 +1,4 @@
+// STRATA: recount waiting updates after every package change and list refresh,
+// for the "updates are ready" notification (docs/UPDATES.md).
+DPkg::Post-Invoke { "if [ -x /usr/lib/strata/strata-update-check ]; then /usr/lib/strata/strata-update-check --count || true; fi"; };
+APT::Update::Post-Invoke-Success { "if [ -x /usr/lib/strata/strata-update-check ]; then /usr/lib/strata/strata-update-check --count || true; fi"; };

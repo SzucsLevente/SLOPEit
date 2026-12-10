@@ -1,0 +1,10 @@
+# Event-driven (inotify): no wake-ups while nothing changes.
+[Unit]
+Description=STRATA: watch the number of waiting updates
+
+[Path]
+PathModified=/var/lib/strata/updates-available
+Unit=strata-update-notify.service
+
+[Install]
+WantedBy=default.target

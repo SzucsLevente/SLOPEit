@@ -197,7 +197,7 @@ GtkWidget *page_updates(void)
 	upd_last = row_value(s, "Last check", "never");
 	upd_count = row_value(s, "Updates available", "");
 	s = section_new(p, "ACTIONS");
-	upd_check = row_button(s, "Check for updates", "Downloads the latest package lists (a few MB).", "Check now",
+	upd_check = row_button(s, "Check for updates", "Downloads the latest package lists (about 20 MB the first time, much less afterwards).", "Check now",
 			       check_clicked, NULL);
 	upd_install = row_button(s, "Install the updates", "Programs that are open keep running; restart them afterwards.",
 				 "Install", install_clicked, NULL);

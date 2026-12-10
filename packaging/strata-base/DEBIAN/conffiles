@@ -4,3 +4,4 @@
 /etc/tlp.d/90-strata.conf
 /etc/firefox/policies/policies.json
 /etc/xdg/mimeapps.list
+/etc/apt/apt.conf.d/90strata-updates

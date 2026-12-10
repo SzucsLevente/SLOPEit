@@ -10,7 +10,8 @@
 # GPU acceleration: live desktop at 1 GB (BIOS) and 2 GB (UEFI) with
 # strata-bench inside, installs (BIOS with the polkit agent, UEFI with LUKS,
 # next to an existing partition, from a throttled "2008 hard disk" with
-# strata-bench in the installed desktop) and the programs at 1 GB.
+# strata-bench in the installed desktop), updates from STRATA's signed
+# repository (on the ISO's root filesystem) and the programs at 1 GB.
 #
 # Logs: tests/out/run-all/NAME.log; summary: tests/out/run-all/summary.md.
 # Without KVM a full run takes several hours. Each finished suite is recorded
@@ -52,6 +53,7 @@ steps=(
 	"install-uefi-luks|qemu|tests/qemu/install-test.py \"\$ISO\" --firmware uefi --encrypt --mem 2048"
 	"install-free|qemu|tests/qemu/install-test.py \"\$ISO\" --mode free"
 	"install-hdd-bench|qemu|tests/qemu/install-test.py \"\$ISO\" --hdd --bench"
+	"updates|qemu|tests/updates-test.sh \"\$ISO\""
 	"apps-1g|qemu|tests/qemu/apps-test.py \"\$ISO\" --mem 1024 --only foot,settings,pcmanfm,mousepad,ristretto,xarchiver,mpv,qpdfview,falkon"
 )
 

@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# STRATA: find out which updates are waiting (docs/UPDATES.md).
+#
+#   strata-update-check            refresh the package lists if the last
+#                                  refresh is 6 days old, then count
+#   strata-update-check --count    count only (apt runs this after every
+#                                  package change and list refresh)
+#
+# Writes $STATE: the number of packages with an update on the first line, their
+# names below. The file changes only when the list does; the session's
+# strata-update-notify watches it.
+STATE=${STRATA_UPDATES_STATE:-/var/lib/strata/updates-available}
+STAMP=$STATE.checked
+
+if [ "${1:-}" != --count ]; then
+	# Weekly at most, however often the machine starts.
+	if [ -e "$STAMP" ] && [ -z "$(find "$STAMP" -mmin +8640 2>/dev/null)" ]; then
+		exit 0
+	fi
+	# Offline or a mirror down: try again at the next run (daily).
+	apt-get -qq update >/dev/null 2>&1 || exit 0
+	mkdir -p "$(dirname "$STAMP")" && touch "$STAMP"
+	# apt's own hook (90strata-updates) has just counted.
+	exit 0
+fi
+
+list=$(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null | sed -n 's/^Inst \([^ ]*\).*/\1/p' | LC_ALL=C sort)
+n=$(printf '%s' "$list" | grep -c .)
+new=$(printf '%s\n%s' "$n" "$list")
+[ "$new" = "$(cat "$STATE" 2>/dev/null)" ] && exit 0
+mkdir -p "$(dirname "$STATE")"
+printf '%s\n' "$new" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"

@@ -1,0 +1,13 @@
+# STRATA: replaces Debian's twice-daily apt-daily.timer. It wakes once a day,
+# 15 minutes after boot at the earliest (never during start-up on a hard
+# disk); strata-update-check refreshes the lists only once a week.
+[Unit]
+Description=STRATA: check for updates daily, refresh weekly
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,6 @@
+[Unit]
+Description=STRATA: tell the user that updates are ready
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/strata/strata-update-notify

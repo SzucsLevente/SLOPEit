@@ -1,0 +1,10 @@
+# Once the shell has drawn the desktop (it writes this file then).
+[Unit]
+Description=STRATA: wait for the desktop before telling about updates
+
+[Path]
+PathExists=%t/strata-desktop-ready
+Unit=strata-update-notify-login.service
+
+[Install]
+WantedBy=default.target

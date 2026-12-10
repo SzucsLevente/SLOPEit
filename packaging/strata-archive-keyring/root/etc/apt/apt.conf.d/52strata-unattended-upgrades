@@ -1,0 +1,5 @@
+// Automatic security updates (Settings > System) also install STRATA's own
+// updates. No effect while unattended-upgrades is not installed.
+Unattended-Upgrade::Origins-Pattern {
+	"site=@REPO_HOST@";
+};

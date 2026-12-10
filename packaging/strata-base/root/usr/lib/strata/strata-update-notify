@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# STRATA: tell an administrator in the session that updates are waiting
+# (docs/UPDATES.md). Run by the user units strata-update-notify*.path when
+# the count changes and once the desktop is up after login. The same list is
+# announced only once.
+STATE=${STRATA_UPDATES_STATE:-/var/lib/strata/updates-available}
+SEEN=${XDG_STATE_HOME:-$HOME/.local/state}/strata/updates-notified
+
+# Only administrators can install updates (polkit: the sudo group; root).
+[ "$(id -u)" -eq 0 ] || id -nG | tr ' ' '\n' | grep -qx sudo || exit 0
+[ -r "$STATE" ] || exit 0
+n=$(head -n 1 "$STATE")
+case "$n" in ''|*[!0-9]*) exit 0 ;; esac
+if [ "$n" -eq 0 ]; then
+	rm -f "$SEEN"
+	exit 0
+fi
+cmp -s "$STATE" "$SEEN" && exit 0
+
+if [ "$n" -eq 1 ]; then title="1 update is ready"; else title="$n updates are ready"; fi
+if grep -q '^strata-' "$STATE"; then
+	body="Including STRATA's own programs. Settings › Updates installs them."
+else
+	body="Settings › Updates installs them."
+fi
+# The shell may still be starting: a few tries. ("int32 -1": a bare -1
+# would be read as an option.)
+for try in 1 2 3 4 5 6; do
+	if gdbus call --session --dest org.freedesktop.Notifications \
+		--object-path /org/freedesktop/Notifications \
+		--method org.freedesktop.Notifications.Notify \
+		"Updates" 0 "system-software-update" "$title" "$body" "[]" "{}" "int32 -1" >/dev/null 2>&1; then
+		mkdir -p "$(dirname "$SEEN")" && cp "$STATE" "$SEEN"
+		exit 0
+	fi
+	sleep 5
+done
+exit 0

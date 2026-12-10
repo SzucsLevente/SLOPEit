@@ -7,9 +7,12 @@ if [ "$1" = remove ] || [ "$1" = abort-install ] || [ "$1" = disappear ]; then
 fi
 if [ "$1" = purge ]; then
 	rm -f /etc/systemd/zram-generator.conf.d/95-strata-hwtune.conf
-	for unit in strata-hwtune.service strata-boot-complete.service; do
+	for unit in strata-hwtune.service strata-boot-complete.service strata-update.timer; do
 		deb-systemd-helper purge "$unit" >/dev/null 2>&1 || true
 	done
+	systemctl --global disable strata-update-notify.path strata-update-notify-login.path >/dev/null 2>&1 || true
+	rm -f /var/lib/strata/updates-available /var/lib/strata/updates-available.checked
+	rmdir /var/lib/strata 2>/dev/null || true
 fi
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload >/dev/null 2>&1 || true

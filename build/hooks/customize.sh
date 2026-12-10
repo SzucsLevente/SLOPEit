@@ -119,6 +119,8 @@ rm -f "$ROOT"/var/lib/systemd/random-seed "$ROOT"/var/lib/systemd/credential.sec
 : > "$ROOT/etc/machine-id"
 # The live image has no learned prefetch list; installed systems learn on first boot.
 rm -f "$ROOT/var/lib/strata-prefetch/boot.list"
+# Update counts belong to the machine that runs the image.
+rm -f "$ROOT"/var/lib/strata/updates-available*
 
 # Mark /etc and /var as up to date with /usr. Without these stamps systemd treats
 # every live boot as the first boot after an update (ConditionNeedsUpdate=) and

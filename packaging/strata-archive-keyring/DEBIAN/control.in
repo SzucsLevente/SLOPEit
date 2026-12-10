@@ -1,0 +1,12 @@
+Package: strata-archive-keyring
+Version: @VERSION@
+Architecture: all
+Maintainer: STRATA developers <noreply@strata.invalid>
+Section: admin
+Priority: optional
+Depends: apt
+Description: STRATA package repository: source, signing key and pinning
+ Adds STRATA's signed package repository to apt, so that "Update" in
+ Settings and automatic security updates also update STRATA's own programs
+ (compositor, shell, Settings, installer). The repository may provide only
+ packages named strata-*; everything else keeps coming from Debian.

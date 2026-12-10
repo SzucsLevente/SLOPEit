@@ -1,0 +1,13 @@
+[Unit]
+Description=STRATA: check for updates
+Documentation=https://github.com/SzucsLevente/SLOPEit/blob/main/docs/UPDATES.md
+# Not on the live system: the package lists would fill its RAM.
+ConditionKernelCommandLine=!boot=live
+# Laptops on battery wait for the charger.
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/strata/strata-update-check
+Nice=19
+IOSchedulingClass=idle

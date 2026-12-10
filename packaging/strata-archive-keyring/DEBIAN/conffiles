@@ -1,0 +1,3 @@
+/etc/apt/sources.list.d/strata.sources
+/etc/apt/preferences.d/strata
+/etc/apt/apt.conf.d/52strata-unattended-upgrades

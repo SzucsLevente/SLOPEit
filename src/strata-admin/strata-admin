@@ -205,9 +205,13 @@ flathub)
 security-updates)
 	f=/etc/apt/apt.conf.d/20auto-upgrades
 	case "${1:-}" in
+		# unattended-upgrades runs from apt's own timers, which STRATA switches
+		# off by default (ARCHITECTURE.md §2.3): this switch turns them on.
 		on) dpkg -s unattended-upgrades >/dev/null 2>&1 || { apt_noninteractive update && apt_noninteractive install unattended-upgrades; }
-		    printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > "$f" ;;
-		off) printf 'APT::Periodic::Update-Package-Lists "0";\nAPT::Periodic::Unattended-Upgrade "0";\n' > "$f" ;;
+		    printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > "$f"
+		    systemctl enable --now apt-daily.timer apt-daily-upgrade.timer ;;
+		off) printf 'APT::Periodic::Update-Package-Lists "0";\nAPT::Periodic::Unattended-Upgrade "0";\n' > "$f"
+		     systemctl disable --now apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true ;;
 		*) die "security-updates on|off" ;;
 	esac ;;
 

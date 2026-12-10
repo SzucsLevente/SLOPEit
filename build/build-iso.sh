@@ -103,6 +103,12 @@ if [ -n "$KERNEL_DIR" ]; then
 	 apt-ftparchive -o APT::FTPArchive::Release::Origin=STRATA release . > Release)
 fi
 
+# The update source for STRATA's own packages, when it was built (needs the
+# repository's public key, docs/UPDATES.md).
+if compgen -G "$REPO/strata-archive-keyring_*.deb" >/dev/null; then
+	EXTRA_PACKAGES="${EXTRA_PACKAGES:+$EXTRA_PACKAGES,}strata-archive-keyring"
+fi
+
 # ---------------------------------------------------------------------------
 log "2/6 package selection"
 lists=("$STRATA_ROOT/build/packages/base.list" "$STRATA_ROOT/build/packages/live.list"
