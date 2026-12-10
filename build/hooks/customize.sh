@@ -96,16 +96,11 @@ EOF
 echo "I: STRATA customize: initramfs (lz4, live-boot)"
 in_root update-initramfs -u -k all >/dev/null
 
-# The AppStream cache of installed programs (Settings › Software) records
-# the times of the files it was built from; with those clamped to
-# SOURCE_DATE_EPOCH, as mksquashfs stores them, it is the same every build.
-if [ -x "$ROOT/usr/bin/appstreamcli" ]; then
-	echo "I: STRATA customize: AppStream cache"
-	for d in usr/share/metainfo usr/share/swcatalog var/cache/swcatalog; do
-		[ -d "$ROOT/$d" ] && find "$ROOT/$d" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-	done
-	in_root appstreamcli refresh-cache --force >/dev/null
-fi
+# No AppStream cache in the image: it lists its strings in the order the
+# build's file system returns files, so two builds differ, and it is the "C"
+# cache, which en_US sessions do not read. AppStream builds a per-user cache
+# at the first search in Settings › Software (38 ms on the test host).
+rm -rf "$ROOT"/var/cache/swcatalog/cache/*
 
 echo "I: STRATA customize: clean-up for a reproducible, private image"
 in_root apt-get clean
