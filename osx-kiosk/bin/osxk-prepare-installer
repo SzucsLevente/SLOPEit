@@ -1,0 +1,58 @@
+#!/usr/bin/python3
+"""Make a bootable installer disk from a Mac OS X install DVD image.
+
+  osxk-prepare-installer SnowLeopard.iso
+  osxk-prepare-installer SnowLeopard.dmg -o /var/lib/osx-kiosk/installer.img
+
+Input: a DVD image made with dd from your own disc (.iso/.cdr), a .dmg, or an
+image with an Apple Partition Map or GPT. The output is written to
+INSTALL_IMAGE (/var/lib/osx-kiosk/installer.img) unless -o is given.
+"""
+
+import argparse
+import os
+import pwd
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+import osxk_config  # noqa: E402
+import osxk_installer  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("image", help="install DVD image (.iso, .cdr, .dmg, .img)")
+    ap.add_argument("-o", "--output", help="output disk image (default: INSTALL_IMAGE from the config)")
+    a = ap.parse_args()
+
+    cfg = osxk_config.load()
+    out = a.output or cfg["INSTALL_IMAGE"]
+    last = [-1]
+
+    def progress(done, total):
+        pct = done * 100 // total
+        if pct != last[0] and sys.stderr.isatty():
+            last[0] = pct
+            print(f"\r  copying: {pct}%", end="", file=sys.stderr, flush=True)
+
+    try:
+        osxk_installer.prepare(a.image, out, progress=progress)
+    except (OSError, osxk_installer.InstallerError) as exc:
+        print(f"\nError: {exc}", file=sys.stderr)
+        return 1
+    if sys.stderr.isatty():
+        print(file=sys.stderr)
+    if os.geteuid() == 0:
+        try:
+            pw = pwd.getpwnam("osxk")
+            os.chown(out, pw.pw_uid, pw.pw_gid)
+        except KeyError:
+            pass
+    print(f"Done: {out}")
+    print("Start the installer: reboot and pick \"Mac OS X telepítés\" in the boot menu.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,171 @@
+#!/usr/bin/python3
+"""Start the Mac OS X virtual machine (run by osx-kiosk.service inside cage).
+
+  osxk-start              start the VM, wait for it to exit
+  osxk-start --install    attach the installer image (also: osxk.install=1 on
+                          the kernel command line, the GRUB "install" entry)
+  osxk-start --dry-run    print the QEMU command line and exit
+  osxk-start --check      check that everything needed is in place
+"""
+
+import argparse
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+import osxk_config  # noqa: E402
+import osxk_opencore  # noqa: E402
+
+
+def log(msg):
+    print(f"osxk-start: {msg}", file=sys.stderr, flush=True)
+
+
+def memory_mb(value):
+    if value != "auto":
+        return int(value)
+    with open("/proc/meminfo", encoding="ascii") as f:
+        total_kb = int(f.readline().split()[1])
+    # Half the RAM, at most 4 GB (more is no use to 10.5/10.6), at least 1 GB.
+    return max(1024, min(4096, total_kb // 1024 // 2 // 256 * 256))
+
+
+def read_osk(cfg):
+    try:
+        with open(cfg["OSK_FILE"], encoding="ascii") as f:
+            key = f.read().strip()
+    except OSError as exc:
+        raise SystemExit(f"osxk-start: cannot read the SMC key ({exc}); run: sudo osxk-smc-key --save")
+    if len(key) != 64:
+        raise SystemExit(f"osxk-start: {cfg['OSK_FILE']} does not hold a 64-character key")
+    return key
+
+
+def qemu_args(cfg, install_mode, oc_image, accel, display, osk):
+    run_dir = cfg["RUN_DIR"]
+    machine = cfg["MACHINE"]
+    cpus = int(cfg["CPUS"])
+    args = [
+        "qemu-system-x86_64",
+        "-name", "Mac OS X,process=osxk-qemu",
+        "-nodefaults",
+        "-machine", f"{machine},accel={accel}",
+        "-cpu", cfg["CPU_MODEL"],
+        "-smp", f"{cpus},sockets=1,cores={cpus},threads=1",
+        "-m", str(memory_mb(cfg["MEMORY_MB"])),
+        "-device", f"isa-applesmc,osk={osk}",
+        "-smbios", "type=2",
+        "-rtc", "base=utc",
+        "-drive", f"if=pflash,format=raw,readonly=on,file={cfg['OVMF_CODE']}",
+        "-drive", f"if=pflash,format=raw,file={os.path.join(cfg['STATE_DIR'], 'OVMF_VARS.fd')}",
+        "-device", "ich9-ahci,id=sata",
+        "-drive", f"id=oc,if=none,format=raw,file={oc_image}",
+        "-device", "ide-hd,bus=sata.0,drive=oc,bootindex=0",
+        "-drive", f"id=system,if=none,format=qcow2,file={cfg['DISK_IMAGE']},cache=writeback,discard=unmap",
+        "-device", "ide-hd,bus=sata.1,drive=system,bootindex=1",
+        "-device", "ich9-usb-uhci1,id=uhci",
+        "-device", "usb-kbd,bus=uhci.0",
+        "-device", f"usb-{'mouse' if cfg['MOUSE'] == 'mouse' else 'tablet'},bus=uhci.0",
+        "-device", "VGA,vgamem_mb=64",
+        "-qmp", f"unix:{os.path.join(run_dir, 'qmp.sock')},server=on,wait=off",
+    ]
+    if machine.startswith("q35"):
+        # macOS mishandles QEMU 6.1+'s ACPI PCI hotplug on q35.
+        args += ["-global", "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off"]
+    if install_mode:
+        args += ["-drive", f"id=installer,if=none,format=raw,snapshot=on,file={cfg['INSTALL_IMAGE']}",
+                 "-device", "ide-hd,bus=sata.2,drive=installer,bootindex=2"]
+    if cfg["NETWORK"] == "user":
+        args += ["-netdev", "user,id=net0",
+                 "-device", f"e1000-82545em,netdev=net0,mac={cfg['MAC_ADDRESS']}"]
+    if cfg["AUDIO"] == "hda":
+        args += ["-audiodev", "alsa,id=snd0", "-device", "ich9-intel-hda",
+                 "-device", "hda-output,audiodev=snd0"]
+    if display == "gtk":
+        args += ["-display", "gtk,full-screen=on,zoom-to-fit=on,show-menubar=off,show-tabs=off,"
+                 "grab-on-hover=on,gl=off,window-close=off"]
+    else:
+        args += ["-display", display]
+    args += shlex.split(cfg["EXTRA_QEMU_ARGS"])
+    return args
+
+
+def check(cfg, install_mode):
+    problems = []
+    for key in ("OVMF_CODE", "OVMF_VARS_TEMPLATE", "DISK_IMAGE", "OSK_FILE"):
+        if not os.path.exists(cfg[key]):
+            problems.append(f"{key}: {cfg[key]} is missing")
+    if not os.path.isfile(os.path.join(cfg["OPENCORE_DIR"], "X64", "EFI", "OC", "OpenCore.efi")):
+        problems.append(f"OPENCORE_DIR: no OpenCore in {cfg['OPENCORE_DIR']}")
+    if install_mode and not os.path.exists(cfg["INSTALL_IMAGE"]):
+        problems.append(f"INSTALL_IMAGE: {cfg['INSTALL_IMAGE']} is missing (osxk-prepare-installer)")
+    if not shutil.which("qemu-system-x86_64"):
+        problems.append("qemu-system-x86_64 is not installed")
+    if not os.path.exists("/dev/kvm"):
+        problems.append("/dev/kvm is missing (VT-x off, or kvm_intel not loaded)")
+    return problems
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--install", action="store_true", help="attach the installer image")
+    ap.add_argument("--dry-run", action="store_true", help="print the QEMU command and exit")
+    ap.add_argument("--check", action="store_true", help="check the setup and exit")
+    ap.add_argument("--accel", default=os.environ.get("OSXK_ACCEL", "kvm"), help=argparse.SUPPRESS)
+    ap.add_argument("--display", default=os.environ.get("OSXK_DISPLAY", "gtk"), help=argparse.SUPPRESS)
+    a = ap.parse_args()
+
+    cfg = osxk_config.load()
+    install_mode = a.install or "osxk.install=1" in osxk_config.kernel_cmdline()
+
+    if a.check:
+        problems = check(cfg, install_mode)
+        for p in problems:
+            print(f"PROBLEM: {p}")
+        if not problems:
+            print("OK: everything needed to start the VM is in place.")
+        return 1 if problems else 0
+
+    oc_image = os.path.join(cfg["STATE_DIR"], "opencore-install.img" if install_mode else "opencore.img")
+    osk = "0" * 64 if a.dry_run else read_osk(cfg)
+    args = qemu_args(cfg, install_mode, oc_image, a.accel, a.display, osk)
+    if a.dry_run:
+        print(shlex.join(args).replace(osk, "<OSK>"))
+        return 0
+
+    run_dir = cfg["RUN_DIR"]
+    os.makedirs(run_dir, exist_ok=True)
+    status_file = os.path.join(run_dir, "exit-status")
+    for stale in (status_file, os.path.join(run_dir, "stopping")):
+        if os.path.exists(stale):
+            os.unlink(stale)
+
+    vars_file = os.path.join(cfg["STATE_DIR"], "OVMF_VARS.fd")
+    if not os.path.exists(vars_file):
+        shutil.copyfile(cfg["OVMF_VARS_TEMPLATE"], vars_file)
+    opts = osxk_opencore.opts_from_config(cfg, install_mode)
+    try:
+        if osxk_opencore.ensure_image(cfg["OPENCORE_DIR"], opts, oc_image):
+            log(f"built {oc_image}")
+    except osxk_opencore.BuildError as exc:
+        if not os.path.exists(oc_image):
+            raise SystemExit(f"osxk-start: OpenCore image: {exc}")
+        log(f"OpenCore image rebuild failed, using the previous one: {exc}")
+
+    log(f"starting QEMU ({'install' if install_mode else 'normal'} mode)")
+    env = dict(os.environ)
+    if os.environ.get("WAYLAND_DISPLAY"):
+        env["GDK_BACKEND"] = "wayland"
+    rc = subprocess.call(args, env=env)
+    log(f"QEMU exited with status {rc}")
+    with open(status_file, "w", encoding="ascii") as f:
+        f.write(f"{rc}\n")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

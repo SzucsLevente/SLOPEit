@@ -1,0 +1,6 @@
+[Unit]
+Description=Show why the Mac OS X virtual machine did not start
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/osxk-ctl failure-screen

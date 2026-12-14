@@ -1,0 +1,10 @@
+[Unit]
+Description=osx-kiosk maintenance mode: text login on tty1
+ConditionKernelCommandLine=osxk.maintenance
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block start getty@tty1.service
+
+[Install]
+WantedBy=multi-user.target

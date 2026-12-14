@@ -1,0 +1,41 @@
+#! /bin/sh
+# shellcheck disable=SC1091,SC2034,SC2154,SC2012
+# GRUB menu entries for osx-kiosk (installed as /etc/grub.d/42_osx-kiosk):
+#   "Mac OS X telepítés"   boots with osxk.install=1 (installer disk attached)
+#   "Karbantartó mód"      boots with osxk.maintenance (text login, no VM)
+set -e
+# Same conventions as Debian's /etc/grub.d/10_linux: grub-mkconfig sets
+# pkgdatadir, grub_probe and the GRUB_* variables.
+
+prefix="/usr"
+exec_prefix="/usr"
+datarootdir="/usr/share"
+. "$pkgdatadir/grub-mkconfig_lib"
+
+kernel=$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V -r | head -n 1)
+[ -n "$kernel" ] || exit 0
+version=${kernel#/boot/vmlinuz-}
+initrd=/boot/initrd.img-$version
+
+if [ -z "${GRUB_DEVICE_UUID}" ] || [ "${GRUB_DISABLE_LINUX_UUID}" = "true" ]; then
+  root_arg="root=${GRUB_DEVICE}"
+else
+  root_arg="root=UUID=${GRUB_DEVICE_UUID}"
+fi
+
+boot_device=$(${grub_probe} --target=device /boot)
+kernel_rel=$(make_system_path_relative_to_its_root "$kernel")
+initrd_rel=$(make_system_path_relative_to_its_root "$initrd")
+
+entry() {
+  title=$1
+  extra=$2
+  echo "menuentry '$title' --class os {"
+  prepare_grub_to_access_device "$boot_device" | sed -e 's/^/\t/'
+  echo "	linux	$kernel_rel $root_arg ro ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT} $extra"
+  [ -f "$initrd" ] && echo "	initrd	$initrd_rel"
+  echo "}"
+}
+
+entry "Mac OS X telepítés (telepítőlemezzel)" "osxk.install=1"
+entry "Karbantartó mód (Linux konzol, VM nélkül)" "osxk.maintenance"

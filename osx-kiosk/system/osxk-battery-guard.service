@@ -1,0 +1,6 @@
+[Unit]
+Description=Shut Mac OS X down cleanly when the battery is almost empty
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/osxk-ctl battery-guard

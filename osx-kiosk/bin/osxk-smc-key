@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""Read the OSK key Mac OS X needs from this Mac's own SMC (run as root).
+
+  osxk-smc-key --check   read it and say whether it worked (prints no key)
+  osxk-smc-key --save    read it and store it in OSK_FILE (/etc/osx-kiosk/osk)
+"""
+
+import argparse
+import grp
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+import osxk_config  # noqa: E402
+import osxk_smc  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--save", action="store_true")
+    a = ap.parse_args()
+
+    subprocess.call(["modprobe", "applesmc"], stderr=subprocess.DEVNULL)
+    # mbpfan talks to the SMC too; keep it away while reading the ports.
+    fan_was_active = subprocess.call(["systemctl", "is-active", "--quiet", "mbpfan"]) == 0
+    if fan_was_active:
+        subprocess.call(["systemctl", "stop", "mbpfan"])
+    try:
+        key, method = osxk_smc.read_osk()
+    except osxk_smc.SMCError as exc:
+        print(f"Could not read the key from the SMC: {exc}", file=sys.stderr)
+        print("This only works on a Mac (the key comes from its own SMC chip).", file=sys.stderr)
+        return 1
+    finally:
+        if fan_was_active:
+            subprocess.call(["systemctl", "start", "mbpfan"])
+
+    print(f"OK: 64-character SMC key read ({method}).")
+    if a.save:
+        path = osxk_config.load()["OSK_FILE"]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(key + "\n")
+        try:
+            os.chown(tmp, 0, grp.getgrnam("osxk").gr_gid)
+        except KeyError:
+            pass
+        os.replace(tmp, path)
+        print(f"Saved to {path}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

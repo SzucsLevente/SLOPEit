@@ -1,0 +1,11 @@
+[Unit]
+Description=Mac keyboard keys handled by Linux (brightness, keyboard light, volume, power)
+After=systemd-udev-settle.service
+
+[Service]
+# triggerhappy reads the keys without taking them from the virtual machine.
+ExecStart=/usr/sbin/thd --triggers /etc/osx-kiosk/hotkeys.conf --deviceglob /dev/input/event*
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

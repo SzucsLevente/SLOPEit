@@ -1,0 +1,169 @@
+#!/usr/bin/python3
+"""Control the running Mac OS X virtual machine (run as root).
+
+  osxk-ctl status          is the VM running?
+  osxk-ctl shutdown        ask Mac OS X to shut down, wait for it
+  osxk-ctl power-key       what the laptop's power key does: the Mac OS X
+                           shutdown dialog if the VM runs, else power off
+  osxk-ctl screenshot F    save the VM's screen to F (PPM)
+  osxk-ctl battery-guard   shut down cleanly when the battery is almost empty
+  osxk-ctl after-exit      (service) power off the Mac after Mac OS X shut down,
+                           or show the failure screen if the VM ended otherwise
+  osxk-ctl failure-screen  (service) show why the VM did not start
+"""
+
+import glob
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+import osxk_config  # noqa: E402
+import osxk_qmp  # noqa: E402
+
+CFG = osxk_config.load()
+QMP_SOCK = os.path.join(CFG["RUN_DIR"], "qmp.sock")
+STOPPING = os.path.join(CFG["RUN_DIR"], "stopping")
+
+
+def log(msg):
+    print(f"osxk-ctl: {msg}", file=sys.stderr, flush=True)
+
+
+def running():
+    return os.path.exists(QMP_SOCK) and osxk_qmp.alive(QMP_SOCK)
+
+
+def send_powerdown():
+    with osxk_qmp.QMP(QMP_SOCK) as q:
+        q.cmd("system_powerdown")
+
+
+def shutdown(timeout=None):
+    """Mac OS X answers the ACPI power button with its Shut Down dialog;
+    STOP_CONFIRM_KEY presses that dialog's default button (Shut Down)."""
+    timeout = int(timeout or CFG["SHUTDOWN_TIMEOUT"])
+    if not running():
+        return True
+    with open(STOPPING, "w", encoding="ascii") as f:
+        f.write("1\n")
+    log("asking Mac OS X to shut down")
+    send_powerdown()
+    key = CFG["STOP_CONFIRM_KEY"]
+    if key:
+        time.sleep(3)
+        try:
+            with osxk_qmp.QMP(QMP_SOCK) as q:
+                q.cmd("send-key", keys=[{"type": "qcode", "data": key}])
+        except (OSError, osxk_qmp.QMPError):
+            pass
+    if osxk_qmp.wait_gone(QMP_SOCK, timeout):
+        log("Mac OS X has shut down")
+        return True
+    log(f"Mac OS X did not shut down within {timeout} s")
+    return False
+
+
+def battery_low():
+    limit = int(CFG["LOW_BATTERY_PERCENT"])
+    for bat in glob.glob("/sys/class/power_supply/*"):
+        try:
+            with open(os.path.join(bat, "type"), encoding="ascii") as f:
+                if f.read().strip() != "Battery":
+                    continue
+            with open(os.path.join(bat, "status"), encoding="ascii") as f:
+                status = f.read().strip()
+            with open(os.path.join(bat, "capacity"), encoding="ascii") as f:
+                capacity = int(f.read().strip())
+        except (OSError, ValueError):
+            continue
+        if status == "Discharging" and capacity <= limit:
+            return capacity
+    return None
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    cmd = sys.argv[1]
+
+    if cmd == "status":
+        state = "running" if running() else "not running"
+        if state == "running":
+            with osxk_qmp.QMP(QMP_SOCK) as q:
+                state += f" ({q.cmd('query-status')['status']})"
+        print(f"Mac OS X VM: {state}")
+        return 0
+
+    if cmd == "shutdown":
+        return 0 if shutdown() else 1
+
+    if cmd == "power-key":
+        if running():
+            send_powerdown()
+        else:
+            subprocess.call(["systemctl", "poweroff"])
+        return 0
+
+    if cmd == "screenshot":
+        with osxk_qmp.QMP(QMP_SOCK) as q:
+            q.cmd("screendump", filename=os.path.abspath(sys.argv[2]))
+        return 0
+
+    if cmd == "battery-guard":
+        capacity = battery_low()
+        if capacity is None:
+            return 0
+        log(f"battery at {capacity}% and discharging: shutting down")
+        shutdown()
+        subprocess.call(["systemctl", "poweroff"])
+        return 0
+
+    if cmd == "after-exit":
+        # ExecStopPost of osx-kiosk.service. Power off only when Mac OS X
+        # itself shut down (QEMU exit status 0) and nobody stopped the service.
+        status_file = os.path.join(CFG["RUN_DIR"], "exit-status")
+        try:
+            with open(status_file, encoding="ascii") as f:
+                rc = f.read().strip()
+        except OSError:
+            rc = None
+        if os.path.exists(STOPPING):
+            return 0                    # stopped on purpose (shutdown, systemctl stop)
+        if rc == "0":
+            if osxk_config.is_yes(CFG["POWEROFF_HOST_ON_EXIT"]):
+                log("Mac OS X shut down: powering off")
+                subprocess.call(["systemctl", "--no-block", "poweroff"])
+        else:
+            log(f"the VM ended unexpectedly (QEMU status: {rc or 'did not run'})")
+            subprocess.call(["systemctl", "--no-block", "start", "osxk-failure.service"])
+        return 0
+
+    if cmd == "failure-screen":
+        time.sleep(2)   # let systemd finish resetting tty1 after osx-kiosk.service
+        journal = subprocess.run(["journalctl", "-b", "-u", "osx-kiosk.service", "-n", "12",
+                                  "-o", "cat", "--no-pager"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True).stdout
+        text = ("\033[2J\033[H"
+                "A Mac OS X virtuális gép nem indult el.\r\n\r\n"
+                "Utolsó üzenetek:\r\n" + journal.replace("\n", "\r\n") + "\r\n"
+                "Bejelentkezés:  Ctrl + Option + fn + F2\r\n"
+                "Ellenőrzés:     sudo osxk-start --check\r\n"
+                "Napló:          journalctl -b -u osx-kiosk\r\n")
+        try:
+            with open("/dev/tty1", "w", encoding="utf-8") as tty:
+                tty.write(text)
+            subprocess.call(["chvt", "1"])
+        except OSError as exc:
+            log(f"/dev/tty1: {exc}")
+        return 0
+
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
